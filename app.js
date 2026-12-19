@@ -1,0 +1,214 @@
+// Browser-side PDF splitting using pdf-lib (UMD global `PDFLib`).
+// No network calls, no server. All processing happens in the browser.
+
+(function () {
+  const { PDFDocument } = globalThis.PDFLib;
+
+  const $ = (sel) => document.querySelector(sel);
+  const fileInput  = $("#file");
+  const dropzone   = $("#dropzone");
+  const fileline   = $("#fileline");
+  const filename   = $("#filename");
+  const clearBtn   = $("#clear");
+  const splitBtn   = $("#split");
+  const downloadBtn= $("#download");
+  const dlAgain    = $("#downloadAgain");
+  const statusEl   = $("#status");
+  const summaryBox = $("#summary");
+  const summaryTxt = $("#summaryText");
+  const report     = $("#report");
+
+  let sourceBytes = null;
+  let sourceName  = "document.pdf";
+  let resultBytes = null;
+  let resultName  = "split.pdf";
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = "status";
+    if (kind && kind !== "default") statusEl.classList.add(kind);
+  }
+
+  function baseName(name) {
+    const dot = name.lastIndexOf(".");
+    return dot === -1 ? name : name.slice(0, dot);
+  }
+
+  function withSuffix(name, suffix) {
+    return baseName(name) + "_" + suffix + ".pdf";
+  }
+
+  function resetState() {
+    sourceBytes = null;
+    sourceName  = "document.pdf";
+    resultBytes = null;
+    resultName  = "split.pdf";
+    fileInput.value = "";
+    fileline.hidden = true;
+    filename.textContent = "";
+    splitBtn.disabled    = true;
+    downloadBtn.disabled = true;
+    dlAgain.disabled     = true;
+    summaryBox.hidden    = true;
+    report.hidden        = true;
+    report.innerHTML     = "";
+  }
+
+  function reportItem(label, value) {
+    const li   = document.createElement("li");
+    const left = document.createElement("span");
+    const right = document.createElement("span");
+    left.textContent  = label;
+    right.textContent = value;
+    li.append(left, right);
+    report.append(li);
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    resetState();
+    sourceName = file.name;
+    filename.textContent = file.name + " · " + (file.size / 1048576).toFixed(1) + " MB";
+    fileline.hidden = false;
+    setStatus("正在读取文件");
+    try {
+      sourceBytes = new Uint8Array(await file.arrayBuffer());
+      splitBtn.disabled = false;
+      setStatus("文件已就绪，点击「开始拆分」", "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus("读取文件失败，请换一个 PDF 再试", "warn");
+    }
+  }
+
+  // Check if a page is landscape by inspecting its MediaBox + /Rotate.
+  function isLandscape(page) {
+    const w = page.getSize().width;
+    const h = page.getSize().height;
+    const rot = page.getRotation().angle % 360;
+    if (rot === 90 || rot === 270) return h > w;
+    return w > h;
+  }
+
+  async function splitPdf() {
+    if (!sourceBytes) return;
+
+    splitBtn.disabled = true;
+    downloadBtn.disabled = true;
+    dlAgain.disabled    = true;
+    summaryBox.hidden   = true;
+    report.hidden       = true;
+    report.innerHTML    = "";
+    setStatus("正在拆分，大文件可能需要几分钟");
+
+    try {
+      const srcDoc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
+      const outDoc = await PDFDocument.create();
+      const pageCount = srcDoc.getPageCount();
+      let landscapeCount = 0;
+      let portraitCount  = 0;
+
+      for (let i = 0; i < pageCount; i++) {
+        const srcPage = srcDoc.getPage(i);
+        const w = srcPage.getSize().width;
+        const h = srcPage.getSize().height;
+        const landscape = isLandscape(srcPage);
+
+        if (landscape) {
+          landscapeCount++;
+
+          const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
+          const halfW = w / 2;
+
+          // Left half: page is halfW wide; draw embedded page at origin.
+          // The page boundary clips the right portion automatically.
+          const leftPage = outDoc.addPage([halfW, h]);
+          leftPage.drawPage(embedded);
+          const leftIdx = outDoc.getPageCount() - 1;
+
+          // Right half: shift embedded page left by halfW so the right
+          // portion of the original page fills the visible area.
+          const rightPage = outDoc.addPage([halfW, h]);
+          rightPage.drawPage(embedded, { x: -halfW, y: 0 });
+          const rightIdx = outDoc.getPageCount() - 1;
+
+          reportItem("原第 " + (i + 1) + " 页", "横向 → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
+        } else {
+          portraitCount++;
+          const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
+          const target = outDoc.addPage([w, h]);
+          target.drawPage(embedded);
+          reportItem("原第 " + (i + 1) + " 页", "纵向 → 保持第 " + (outDoc.getPageCount()) + " 页");
+        }
+      }
+
+      resultBytes = await outDoc.save();
+      resultName  = withSuffix(sourceName, "纵向拆分");
+
+      summaryTxt.textContent =
+        pageCount + " 页输入 → " + outDoc.getPageCount() + " 页输出 · " +
+        "横向拆分 " + landscapeCount + " 页，纵向保留 " + portraitCount + " 页";
+      summaryBox.hidden = false;
+      report.hidden = report.children.length === 0;
+      downloadBtn.disabled = false;
+      dlAgain.disabled     = false;
+      setStatus("拆分完成，点击「下载结果」保存", "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus("拆分失败：" + (err.message || err) + "。请确认文件是有效的 PDF", "warn");
+    } finally {
+      splitBtn.disabled = false;
+    }
+  }
+
+  function downloadResult() {
+    if (!resultBytes) return;
+    const blob = new Blob([resultBytes], { type: "application/pdf" });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a");
+    a.href     = url;
+    a.download = resultName;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  fileInput.addEventListener("change", () => handleFile(fileInput.files[0]));
+
+  clearBtn.addEventListener("click", () => {
+    resetState();
+    setStatus("等待文件");
+  });
+
+  splitBtn.addEventListener("click", splitPdf);
+  downloadBtn.addEventListener("click", downloadResult);
+  dlAgain.addEventListener("click", downloadResult);
+
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("drag");
+    });
+  });
+
+  ["dragleave", "drop"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+    });
+  });
+
+  dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) {
+      if (file.name.toLowerCase().endsWith(".pdf")) handleFile(file);
+      else {
+        resetState();
+        setStatus("请只拖入 PDF 文件", "warn");
+      }
+    }
+  });
+
+  resetState();
+})();

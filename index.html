@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF 横向拆分工具</title>
+  <style>
+    :root {
+      --ink: #1f2933;
+      --muted: #52606d;
+      --line: #d9e2ec;
+      --panel: #ffffff;
+      --bg: #f4f7fb;
+      --accent: #155eef;
+      --accent-dark: #0f46b8;
+      --ok: #067647;
+      --warn: #8a3b00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    header, main, footer {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px 20px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    section + section { margin-top: 16px; }
+    .grid-stack {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    .dropzone {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 22px;
+      border: 2px dashed #b7c5d4;
+      border-radius: 10px;
+      background: #fbfdff;
+      cursor: pointer;
+    }
+    .dropzone.drag {
+      border-color: var(--accent);
+      background: #eef5ff;
+    }
+    .dropzone strong {
+      font-size: 16px;
+    }
+    .dropzone p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .dropzone input {
+      display: none;
+    }
+    .fileline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 14px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #f8fafd;
+    }
+    .fileline span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    button {
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms ease, opacity 120ms ease;
+    }
+    .primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .ghost {
+      background: #fff;
+      color: var(--accent);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .primary:not(:disabled):hover { background: var(--accent-dark); }
+    .ghost:not(:disabled):hover { background: #eef5ff; }
+    .note {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .status {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #f8fafd;
+      font-size: 14px;
+      min-height: 44px;
+    }
+    .status.ok {
+      border-color: #b3d4be;
+      background: #eef8f2;
+      color: var(--ok);
+    }
+    .status.warn {
+      border-color: #ead0b3;
+      background: #fff6ec;
+      color: var(--warn);
+    }
+    .result {
+      margin-top: 16px;
+      display: grid;
+      gap: 10px;
+    }
+    .result-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: #fff;
+    }
+    .result-box div {
+      min-width: 0;
+    }
+    .result-box strong {
+      display: block;
+      margin-bottom: 2px;
+      font-size: 14px;
+    }
+    .result-box span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .list {
+      list-style: none;
+      margin: 14px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+    .list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 13px;
+      background: #fbfcfe;
+    }
+    .list li span:last-child {
+      color: var(--muted);
+    }
+    footer {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      padding-top: 4px;
+      padding-bottom: 28px;
+    }
+    @media (max-width: 760px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      .fileline span {
+        white-space: normal;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PDF 横向拆分工具</h1>
+    <span class="badge">本地处理 · 不上传</span>
+  </header>
+
+  <main>
+    <div class="grid-stack">
+      <section>
+        <label class="dropzone" id="dropzone">
+          <input id="file" type="file" accept="application/pdf,.pdf">
+          <strong>选择或拖入 PDF</strong>
+          <p>横向页会左右拆成两页，纵向页保持原样，不缩放内容。</p>
+        </label>
+
+        <div class="fileline" id="fileline" hidden>
+          <span id="filename"></span>
+          <button class="ghost" id="clear" type="button">清除</button>
+        </div>
+
+        <div class="status" id="status">等待文件</div>
+
+        <div class="actions">
+          <button class="primary" id="split" type="button" disabled>开始拆分</button>
+          <button class="ghost" id="download" type="button" disabled>下载结果</button>
+        </div>
+
+        <div class="note">
+          适合试卷、讲义这类 A4 横向双栏页面。中间裁切线固定在页面垂直中点，如果关键内容正好跨中线，请先目测确认。
+        </div>
+      </section>
+    </div>
+
+    <div class="grid-stack">
+      <section>
+        <div class="result-box" hidden id="summary">
+          <div>
+            <strong>处理完成</strong>
+            <span id="summaryText"></span>
+          </div>
+          <button class="ghost" id="downloadAgain" type="button">下载</button>
+        </div>
+
+        <ol class="list" id="report" hidden></ol>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
+  </footer>
+
+  <script src="./pdf-lib.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

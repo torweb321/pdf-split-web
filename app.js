@@ -258,12 +258,23 @@
     let finalLandscape = false;
 
     if (w > h) {
+      // 像素横：直接左右拆
       finalLandscape = true;
     } else if (w < h && exifSwaps) {
       // 像素纵 + EXIF 旋转 90/270：先转 90°，再左右拆
       finalLandscape = true;
       needsRotate = true;
       sw = h; sh = w; // 旋转后 w/h 互换
+    } else if (w < h && !exifSwaps) {
+      // 像素纵 + 无 EXIF 旋转：手机相册可能已把 EXIF 旋转"拍平"进像素，
+      // 肉眼是横版但像素是纵版。按 EXIF 90° 纠正后再左右拆。
+      finalLandscape = true;
+      needsRotate = true;
+      sw = h; sh = w;
+      exifRot = 90; // 标记已纠正，便于状态栏显示
+    } else {
+      // 像素纵 + EXIF 180：真纵向，保持 1 页
+      finalLandscape = false;
     }
 
     if (finalLandscape) {

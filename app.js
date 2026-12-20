@@ -22,6 +22,7 @@
   let sourceName  = "document.pdf";
   let resultBytes = null;
   let resultName  = "split.pdf";
+  let sourceIsImage = false;
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -43,6 +44,7 @@
     sourceName  = "document.pdf";
     resultBytes = null;
     resultName  = "split.pdf";
+    sourceIsImage = false;
     fileInput.value = "";
     fileline.hidden = true;
     filename.textContent = "";
@@ -74,7 +76,8 @@
     try {
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
-      setStatus("文件已就绪，点击「开始拆分」", "ok");
+      sourceIsImage = file.type && file.type.indexOf("image/") === 0;
+      setStatus(sourceIsImage ? "图片已就绪，将作为一页试卷拆分，点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
     } catch (err) {
       console.error(err);
       setStatus("读取文件失败，请换一个 PDF 再试", "warn");
@@ -102,6 +105,11 @@
     setStatus("正在拆分，大文件可能需要几分钟");
 
     try {
+      if (sourceIsImage) {
+        await splitImage();
+        return;
+      }
+
       const srcDoc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
       const outDoc = await PDFDocument.create();
       const pageCount = srcDoc.getPageCount();
@@ -161,6 +169,63 @@
     }
   }
 
+  // Handle a single image (photo scan of an exam sheet).
+  // Embed it as a PDF page at its native pixel size, then split left/right
+  // if landscape, or keep as-is if portrait. Output is a PDF.
+  async function splitImage() {
+    setStatus("正在处理图片");
+    const imgBlob = new Blob([sourceBytes], { type: "image/png" });
+    const imgFile = new File([imgBlob], baseName(sourceName) + ".png", { type: "image/png" });
+    // Use the original bytes; pdf-lib supports JPEG and PNG.
+    // Determine which by checking magic bytes.
+    const isJpeg = sourceBytes[0] === 0xFF && sourceBytes[1] === 0xD8;
+    const isPng  = sourceBytes[0] === 0x89 && sourceBytes[1] === 0x50;
+
+    let embedded;
+    const outDoc = await PDFDocument.create();
+    if (isJpeg) {
+      embedded = await outDoc.embedJpg(sourceBytes);
+    } else if (isPng) {
+      embedded = await outDoc.embedPng(sourceBytes);
+    } else {
+      // Try as JPEG first, fall back to PNG
+      try { embedded = await outDoc.embedJpg(sourceBytes); }
+      catch (e) { embedded = await outDoc.embedPng(sourceBytes); }
+    }
+
+    const w = embedded.width;
+    const h = embedded.height;
+    const landscape = w > h;
+
+    if (landscape) {
+      const halfW = w / 2;
+
+      const leftPage = outDoc.addPage([halfW, h]);
+      leftPage.drawImage(embedded);
+      const leftIdx = outDoc.getPageCount() - 1;
+
+      const rightPage = outDoc.addPage([halfW, h]);
+      rightPage.drawImage(embedded, { x: -halfW, y: 0, width: w, height: h });
+      const rightIdx = outDoc.getPageCount() - 1;
+
+      reportItem("图片 " + sourceName, "横向 → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
+    } else {
+      const target = outDoc.addPage([w, h]);
+      target.drawImage(embedded);
+      reportItem("图片 " + sourceName, "纵向 → 保持 1 页");
+    }
+
+    resultBytes = await outDoc.save();
+    resultName  = withSuffix(sourceName, "纵向拆分");
+
+    summaryTxt.textContent =
+      "1 张图片 → " + outDoc.getPageCount() + " 页输出";
+    summaryBox.hidden = false;
+    downloadBtn.disabled = false;
+    dlAgain.disabled     = false;
+    setStatus("处理完成，点击「下载结果」保存", "ok");
+  }
+
   function downloadResult() {
     if (!resultBytes) return;
     const blob = new Blob([resultBytes], { type: "application/pdf" });
@@ -202,10 +267,12 @@
   dropzone.addEventListener("drop", (e) => {
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) {
-      if (file.name.toLowerCase().endsWith(".pdf")) handleFile(file);
+      const lower = file.name.toLowerCase();
+      const isImage = file.type && file.type.indexOf("image/") === 0;
+      if (lower.endsWith(".pdf") || isImage) handleFile(file);
       else {
         resetState();
-        setStatus("请只拖入 PDF 文件", "warn");
+        setStatus("请拖入 PDF 或图片文件（JPG / PNG）", "warn");
       }
     }
   });

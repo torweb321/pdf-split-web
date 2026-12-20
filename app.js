@@ -279,16 +279,17 @@
 
     if (finalLandscape) {
       const halfW = sw / 2;
-      // 旋转 90° 时：drawImage 传 width/height 互换 + rotation 90
+      // 页面尺寸 = 半宽 × 显示高度（sh 是"显示方向"的高度）
+      // 不旋转时 sh = h（原高）；旋转 90° 时 sh = w（原宽变成显示高）
       const drawOpts = needsRotate
         ? { x: 0, y: 0, width: sh, height: sw, rotation: 90 }
         : { x: 0, y: 0, width: sw, height: sh };
 
-      const leftPage = outDoc.addPage([halfW, sw]);
+      const leftPage = outDoc.addPage([halfW, sh]);
       leftPage.drawImage(embedded, drawOpts);
       const leftIdx = outDoc.getPageCount() - 1;
 
-      const rightPage = outDoc.addPage([halfW, sw]);
+      const rightPage = outDoc.addPage([halfW, sh]);
       rightPage.drawImage(embedded, needsRotate
         ? { x: -halfW, y: 0, width: sh, height: sw, rotation: 90 }
         : { x: -halfW, y: 0, width: sw, height: sh });

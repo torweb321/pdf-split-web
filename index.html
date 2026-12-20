@@ -221,15 +221,41 @@
       main {
         grid-template-columns: 1fr;
       }
-      .fileline span {
-        white-space: normal;
-      }
+    .fileline span {
+      white-space: normal;
     }
+  }
+  .split-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .split-control input {
+    width: 150px;
+    accent-color: var(--accent);
+  }
+  .split-control output {
+    min-width: 36px;
+    text-align: right;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 760px) {
+    .split-control {
+      flex-wrap: wrap;
+    }
+    .split-control input {
+      width: 120px;
+    }
+  }
   </style>
 </head>
 <body>
   <header>
-    <h1>PDF 横向拆分工具</h1>
+    <h1>PDF 试卷拆分工具</h1>
     <span class="badge">本地处理 · 不上传</span>
   </header>
 
@@ -239,7 +265,7 @@
         <label class="dropzone" id="dropzone">
           <input id="file" type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,image/png,.png">
           <strong>选择或拖入 PDF</strong>
-          <p>支持 PDF 和图片（JPG / PNG）。纵向页上下拆成两页 A4 横向，横向页保持原样，不缩放内容。</p>
+          <p>支持 PDF 和图片（JPG / PNG）。纵向页左右拆成两页 A4，横向页保持原样，不缩放内容。</p>
         </label>
 
         <div class="fileline" id="fileline" hidden>
@@ -249,13 +275,19 @@
 
         <div class="status" id="status">等待文件</div>
 
+        <div class="split-control">
+          <label for="splitPos">分割位置</label>
+          <input id="splitPos" type="range" min="40" max="60" step="1" value="50" aria-label="分割位置">
+          <output id="splitPosValue" for="splitPos">50%</output>
+        </div>
+
         <div class="actions">
           <button class="primary" id="split" type="button" disabled>开始拆分</button>
           <button class="ghost" id="download" type="button" disabled>下载结果</button>
         </div>
 
         <div class="note">
-          适合试卷、讲义这类 A4 横向双栏页面。中间裁切线固定在页面垂直中点，如果关键内容正好跨中线，请先目测确认。
+          默认沿纵向页面中线左右裁切。若中间装饰图、题目或分栏内容容易被切断，可调整 40% 到 60% 的分割位置。
         </div>
       </section>
     </div>
@@ -279,7 +311,7 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261220h"></script>
-  <script src="./app.js?v=20261220h"></script>
+  <script src="./pdf-lib.min.js?v=20261220i"></script>
+  <script src="./app.js?v=20261220i"></script>
 </body>
 </html>

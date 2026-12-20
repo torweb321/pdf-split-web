@@ -17,17 +17,27 @@
   const summaryBox = $("#summary");
   const summaryTxt = $("#summaryText");
   const report     = $("#report");
+  const splitPosInput = $("#splitPos");
+  const splitPosValue = $("#splitPosValue");
 
   let sourceBytes = null;
   let sourceName  = "document.pdf";
   let resultBytes = null;
   let resultName  = "split.pdf";
   let sourceIsImage = false;
+  let splitPos = 50;
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
     statusEl.className = "status";
     if (kind && kind !== "default") statusEl.classList.add(kind);
+  }
+
+  function setSplitPos(value) {
+    const num = Number(value);
+    splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
+    if (splitPosInput) splitPosInput.value = String(splitPos);
+    if (splitPosValue) splitPosValue.textContent = splitPos + "%";
   }
 
   function baseName(name) {
@@ -46,6 +56,7 @@
     resultBytes = null;
     resultName  = "split.pdf";
     sourceIsImage = false;
+    setSplitPos(50);
     fileInput.value = "";
     fileline.hidden = true;
     filename.textContent = "";
@@ -112,20 +123,21 @@
         const w = size.width;
         const h = size.height;
 
-        // 固定规则：纵向页上下等分，每半页输出为一张 A4 横向页；横向页保持原样。
-        const halfH = h / 2;
+        // 固定规则：纵向页左右裁切，先输出左半页，再输出右半页；横向页保持原样。
+        const cutX = w * splitPos / 100;
         const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
 
         if (h > w) {
-          const topPage = outDoc.addPage([w, halfH]);
-          topPage.drawPage(embedded);
-          const topIdx = outDoc.getPageCount() - 1;
+          const leftPage = outDoc.addPage([cutX, h]);
+          leftPage.drawPage(embedded);
+          const leftIdx = outDoc.getPageCount() - 1;
 
-          const bottomPage = outDoc.addPage([w, halfH]);
-          bottomPage.drawPage(embedded, { x: 0, y: -halfH });
-          const bottomIdx = outDoc.getPageCount() - 1;
+          const rightPage = outDoc.addPage([w - cutX, h]);
+          rightPage.drawPage(embedded, { x: -cutX, y: 0 });
+          const rightIdx = outDoc.getPageCount() - 1;
 
-          reportItem("原第 " + (i + 1) + " 页", "纵向 → 上半第 " + (topIdx + 1) + " 页，下半第 " + (bottomIdx + 1) + " 页");
+          reportItem("原第 " + (i + 1) + " 页",
+            "纵向 → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
         } else {
           const page = outDoc.addPage([w, h]);
           page.drawPage(embedded);
@@ -134,11 +146,11 @@
       }
 
       resultBytes = await outDoc.save();
-      resultName  = withSuffix(sourceName, "纵向拆分");
+      resultName  = withSuffix(sourceName, "左右拆分");
 
       summaryTxt.textContent =
         pageCount + " 页输入 → " + outDoc.getPageCount() + " 页输出 · " +
-        "纵向页上下拆分为 A4 横向，横向页保持原样";
+        "纵向页左右拆分为 A4，横向页保持原样";
       summaryBox.hidden = false;
       report.hidden = report.children.length === 0;
       downloadBtn.disabled = false;
@@ -182,20 +194,21 @@
 
     const w = embedded.width;
     const h = embedded.height;
-    // 固定规则：纵向图片上下等分，每半页输出为一张 A4 横向页；横向图片保持原样。
-    const halfH = h / 2;
+    // 固定规则：纵向图片左右裁切，先输出左半页，再输出右半页；横向图片保持原样。
+    const cutX = w * splitPos / 100;
 
     if (h > w) {
-      const topPage = outDoc.addPage([w, halfH]);
-      topPage.drawImage(embedded);
-      const topIdx = outDoc.getPageCount() - 1;
+      const leftPage = outDoc.addPage([cutX, h]);
+      leftPage.drawImage(embedded, { x: 0, y: 0, width: cutX, height: h });
+      const leftIdx = outDoc.getPageCount() - 1;
 
-      const bottomPage = outDoc.addPage([w, halfH]);
-      bottomPage.drawImage(embedded, { x: 0, y: -halfH, width: w, height: h });
-      const bottomIdx = outDoc.getPageCount() - 1;
+      const rightPage = outDoc.addPage([w - cutX, h]);
+      rightPage.drawImage(embedded, { x: -cutX, y: 0, width: w - cutX, height: h });
+      const rightIdx = outDoc.getPageCount() - 1;
 
       reportItem("图片 " + sourceName,
-        "纵向 " + w + "×" + h + " → 上半第 " + (topIdx + 1) + " 页，下半第 " + (bottomIdx + 1) + " 页");
+        "纵向 " + w + "×" + h + " → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) +
+        " 页（" + splitPos + "%）");
     } else {
       const target = outDoc.addPage([w, h]);
       target.drawImage(embedded, { x: 0, y: 0, width: w, height: h });
@@ -203,7 +216,7 @@
     }
 
     resultBytes = await outDoc.save();
-    resultName  = withSuffix(sourceName, "纵向拆分");
+    resultName  = withSuffix(sourceName, "左右拆分");
 
     summaryTxt.textContent =
       "1 张图片 → " + outDoc.getPageCount() + " 页输出（" + (mime || "unknown") + "）";
@@ -211,6 +224,15 @@
     downloadBtn.disabled = false;
     dlAgain.disabled     = false;
     setStatus("处理完成，点击「下载结果」保存", "ok");
+  }
+
+  if (splitPosInput) {
+    splitPosInput.addEventListener("input", function () {
+      setSplitPos(this.value);
+    });
+    splitPosInput.addEventListener("change", function () {
+      setSplitPos(this.value);
+    });
   }
 
   function downloadResult() {

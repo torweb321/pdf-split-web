@@ -123,7 +123,7 @@
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
       sourceIsImage = file.type && file.type.indexOf("image/") === 0;
-      setStatus(sourceIsImage ? "图片已就绪（EXIF 旋转 " + (readJpegExifRotation(sourceBytes)||0) + "°），点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
+      setStatus(sourceIsImage ? "图片已就绪（EXIF " + (readJpegExifRotation(sourceBytes)||0) + "°，像素 " + (sourceIsImage ? "待处理" : "n/a") + "），点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
     } catch (err) {
       console.error(err);
       setStatus("读取文件失败，请换一个 PDF 再试", "warn");
@@ -220,12 +220,9 @@
   // if landscape, or keep as-is if portrait. Output is a PDF.
   async function splitImage() {
     setStatus("正在处理图片");
-    const imgBlob = new Blob([sourceBytes], { type: "image/png" });
-    const imgFile = new File([imgBlob], baseName(sourceName) + ".png", { type: "image/png" });
-    // Use the original bytes; pdf-lib supports JPEG and PNG.
-    // Determine which by checking magic bytes.
     const isJpeg = sourceBytes[0] === 0xFF && sourceBytes[1] === 0xD8;
     const isPng  = sourceBytes[0] === 0x89 && sourceBytes[1] === 0x50;
+    const mime = isJpeg ? "image/jpeg" : isPng ? "image/png" : null;
 
     let embedded;
     const outDoc = await PDFDocument.create();
@@ -234,9 +231,16 @@
     } else if (isPng) {
       embedded = await outDoc.embedPng(sourceBytes);
     } else {
-      // Try as JPEG first, fall back to PNG
+      // 未知格式：先尝试 JPEG，再试 PNG，都不行就原样嵌入
       try { embedded = await outDoc.embedJpg(sourceBytes); }
-      catch (e) { embedded = await outDoc.embedPng(sourceBytes); }
+      catch (e) {
+        try { embedded = await outDoc.embedPng(sourceBytes); }
+        catch (e2) {
+          setStatus("无法识别图片格式，请传 JPG 或 PNG", "warn");
+          splitBtn.disabled = false;
+          return;
+        }
+      }
     }
 
     const w = embedded.width;
@@ -271,7 +275,7 @@
     resultName  = withSuffix(sourceName, "纵向拆分");
 
     summaryTxt.textContent =
-      "1 张图片 → " + outDoc.getPageCount() + " 页输出";
+      "1 张图片 → " + outDoc.getPageCount() + " 页输出（" + (mime || "unknown") + "，EXIF " + exifRot + "°）";
     summaryBox.hidden = false;
     downloadBtn.disabled = false;
     dlAgain.disabled     = false;

@@ -248,26 +248,47 @@
     // 手机拍照可能带 EXIF 旋转（0/90/180/270），按真实显示方向判断横/竖
     let exifRot = 0;
     try { exifRot = readJpegExifRotation(sourceBytes); } catch (_) {}
-    const effectiveLandscape = exifRot % 180 === 90 ? h > w : w > h;
+    const exifSwaps = exifRot % 180 === 90;
+    // 真实显示方向：
+    //   - 像素横 (w>h) + 无旋转  → 横向，左右拆
+    //   - 像素纵 (w<h) + EXIF 90/270 → 显示成横向，先转 90° 再左右拆
+    //   - 其余情况 → 纵向，保持 1 页
+    let sw = w, sh = h;
+    let needsRotate = false;
+    let finalLandscape = false;
 
-    // 用原始像素尺寸画（1 像素 = 1 pt），不做 fit 缩放
-    const drawOpts = { x: 0, y: 0, width: w, height: h };
+    if (w > h) {
+      finalLandscape = true;
+    } else if (w < h && exifSwaps) {
+      // 像素纵 + EXIF 旋转 90/270：先转 90°，再左右拆
+      finalLandscape = true;
+      needsRotate = true;
+      sw = h; sh = w; // 旋转后 w/h 互换
+    }
 
-    if (effectiveLandscape) {
-      const halfW = w / 2;
+    if (finalLandscape) {
+      const halfW = sw / 2;
+      // 旋转 90° 时：drawImage 传 width/height 互换 + rotation 90
+      const drawOpts = needsRotate
+        ? { x: 0, y: 0, width: sh, height: sw, rotation: 90 }
+        : { x: 0, y: 0, width: sw, height: sh };
 
-      const leftPage = outDoc.addPage([halfW, h]);
+      const leftPage = outDoc.addPage([halfW, sw]);
       leftPage.drawImage(embedded, drawOpts);
       const leftIdx = outDoc.getPageCount() - 1;
 
-      const rightPage = outDoc.addPage([halfW, h]);
-      rightPage.drawImage(embedded, { x: -halfW, y: 0, width: w, height: h });
+      const rightPage = outDoc.addPage([halfW, sw]);
+      rightPage.drawImage(embedded, needsRotate
+        ? { x: -halfW, y: 0, width: sh, height: sw, rotation: 90 }
+        : { x: -halfW, y: 0, width: sw, height: sh });
       const rightIdx = outDoc.getPageCount() - 1;
 
-      reportItem("图片 " + sourceName, "横向 " + w + "×" + h + " → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
+      reportItem("图片 " + sourceName,
+        "横向 " + sw + "×" + sh + (needsRotate ? "（EXIF " + exifRot + "°，已纠正）" : "") +
+        " → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
     } else {
       const target = outDoc.addPage([w, h]);
-      target.drawImage(embedded, drawOpts);
+      target.drawImage(embedded, { x: 0, y: 0, width: w, height: h });
       reportItem("图片 " + sourceName, "纵向 " + w + "×" + h + " → 保持 1 页");
     }
 

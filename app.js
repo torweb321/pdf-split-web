@@ -39,6 +39,52 @@
     return baseName(name) + "_" + suffix + ".pdf";
   }
 
+  // 从 JPEG 字节里解析 EXIF 旋转（0/90/180/270），纯 JS 实现，无外部依赖
+  // 简化版：只处理 APP1 EXIF 段（手机拍照最常见）
+  function readJpegExifRotation(bytes) {
+    if (bytes.length < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8) return 0;
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let offset = 2;
+    while (offset + 4 < u8.length) {
+      if (u8[offset] !== 0xFF) return 0;
+      const marker = u8[offset + 1];
+      if (marker === 0xD9) break;
+      // 没有长度的标记
+      if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { offset += 2; continue; }
+      const segLen = u8[offset + 2] * 256 + u8[offset + 3];
+      const segStart = offset + 4;
+      if (marker === 0xE1) {
+        // EXIF header: "Exif\0\0" + TIFF
+        if (u8[segStart] === 0x45 && u8[segStart + 1] === 0x78 &&
+            u8[segStart + 2] === 0x69 && u8[segStart + 3] === 0x66) {
+          const tiffStart = segStart + 6;
+          const isBig = u8[tiffStart] === 0x4d; // MM (big endian)
+          const read16 = (p) => isBig
+            ? u8[p] * 256 + u8[p + 1]
+            : u8[p + 1] * 256 + u8[p];
+          const ifdOffset = read16(tiffStart + 4);
+          const ifdBase = tiffStart + ifdOffset;
+          const numEntries = read16(ifdBase);
+          const ORIENT_TAG = 0x0112;
+          for (let i = 0; i < numEntries; i++) {
+            const e = ifdBase + 2 + i * 12;
+            const tag = read16(e);
+            if (tag === ORIENT_TAG) {
+              const rot = read16(e + 8);
+              if (rot === 6) return 90;
+              if (rot === 8) return 270;
+              if (rot === 3) return 180;
+              return 0;
+            }
+          }
+        }
+      }
+      if (marker === 0xDA) break;
+      offset += 2 + segLen;
+    }
+    return 0;
+  }
+
   function resetState() {
     sourceBytes = null;
     sourceName  = "document.pdf";
@@ -77,7 +123,7 @@
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
       sourceIsImage = file.type && file.type.indexOf("image/") === 0;
-      setStatus(sourceIsImage ? "图片已就绪，将作为一页试卷拆分，点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
+      setStatus(sourceIsImage ? "图片已就绪（EXIF 旋转 " + (readJpegExifRotation(sourceBytes)||0) + "°），点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
     } catch (err) {
       console.error(err);
       setStatus("读取文件失败，请换一个 PDF 再试", "warn");
@@ -195,24 +241,30 @@
 
     const w = embedded.width;
     const h = embedded.height;
-    const landscape = w > h;
+    // 手机拍照可能带 EXIF 旋转（0/90/180/270），按真实显示方向判断横/竖
+    let exifRot = 0;
+    try { exifRot = readJpegExifRotation(sourceBytes); } catch (_) {}
+    const effectiveLandscape = exifRot % 180 === 90 ? h > w : w > h;
 
-    if (landscape) {
+    // 用原始像素尺寸画（1 像素 = 1 pt），不做 fit 缩放
+    const drawOpts = { x: 0, y: 0, width: w, height: h };
+
+    if (effectiveLandscape) {
       const halfW = w / 2;
 
       const leftPage = outDoc.addPage([halfW, h]);
-      leftPage.drawImage(embedded);
+      leftPage.drawImage(embedded, drawOpts);
       const leftIdx = outDoc.getPageCount() - 1;
 
       const rightPage = outDoc.addPage([halfW, h]);
       rightPage.drawImage(embedded, { x: -halfW, y: 0, width: w, height: h });
       const rightIdx = outDoc.getPageCount() - 1;
 
-      reportItem("图片 " + sourceName, "横向 → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
+      reportItem("图片 " + sourceName, "横向 " + w + "×" + h + " → 拆成第 " + (leftIdx + 1) + " / " + (rightIdx + 1) + " 页");
     } else {
       const target = outDoc.addPage([w, h]);
-      target.drawImage(embedded);
-      reportItem("图片 " + sourceName, "纵向 → 保持 1 页");
+      target.drawImage(embedded, drawOpts);
+      reportItem("图片 " + sourceName, "纵向 " + w + "×" + h + " → 保持 1 页");
     }
 
     resultBytes = await outDoc.save();

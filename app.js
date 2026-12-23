@@ -82,16 +82,29 @@
     previewPageBox = { left, right };
   }
 
-  function updatePreviewLine() {
-    if (!previewLine || !previewBox || previewBox.hidden) return;
-    const width = Math.max(1, previewPageBox.right - previewPageBox.left);
-    const x = previewPageBox.left + width * (splitPos / 100);
-    const percent = (x / (previewCanvas ? previewCanvas.clientWidth || 1 : 1)) * 100;
-    previewLine.style.left = percent + "%";
-    if (previewTag) {
-      previewTag.style.left = percent + "%";
-      previewTag.textContent = "切线 " + splitPos + "%";
+  // 切线 DOM 定位：按「CSS 像素」对齐 canvas 渲染坐标。
+  // 之前直接拿 canvas 逻辑像素(900)当 CSS 宽度算百分比，
+  // 在高分屏/DPR 下 canvas.clientWidth 与渲染坐标系不一致，切线会偏移。
+  function syncPreviewLineBox() {
+    if (!previewLine || !previewCanvas) return;
+    const canvasCssH = previewCanvas.clientHeight || 0;
+    if (canvasCssH > 0) {
+      previewLine.style.top = "0";
+      previewLine.style.height = canvasCssH + "px";
+      previewLine.style.bottom = "auto";
     }
+  }
+
+  function updatePreviewLine() {
+    if (!previewLine || !previewTag || !previewBox || previewBox.hidden || !previewCanvas) return;
+    syncPreviewLineBox();
+    const ratio = (previewCanvas.width || 1) / (previewCanvas.clientWidth || 1);
+    const widthCss = Math.max(1, (previewPageBox.right - previewPageBox.left) / ratio);
+    const xCss = previewPageBox.left / ratio + widthCss * (splitPos / 100);
+    const percent = (xCss / Math.max(1, previewCanvas.clientWidth || 1)) * 100;
+    previewLine.style.left = percent + "%";
+    previewTag.style.left = percent + "%";
+    previewTag.textContent = "切线 " + splitPos + "%";
   }
 
   function baseName(name) {
@@ -601,6 +614,11 @@
   wirePreviewControls();
 
   function wirePreviewControls() {
+    // 窗口尺寸变化时同步切线位置
+    if (previewCanvas && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => { updatePreviewLine(); }).observe(previewCanvas);
+    }
+    window.addEventListener("resize", () => { updatePreviewLine(); });
     if (prevPageBtn) prevPageBtn.addEventListener("click", () => {
       if (previewCurrentPage > 1) renderPreviewPage(previewCurrentPage - 1).catch(function (e) { console.warn(e); });
     });

@@ -348,19 +348,17 @@
   }
   .preview-scroller {
     position: relative;
-    overflow: auto;
     max-height: 480px;
     background: #f4f7fb;
   }
   .preview-scroller canvas {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
   }
   .preview-line {
     position: absolute;
     top: 0;
-    bottom: 0;
     left: 50%;
     width: 2px;
     transform: translateX(-1px);
@@ -374,6 +372,7 @@
     top: 8px;
     left: 50%;
     transform: translateX(-50%);
+    z-index: 3;
     background: #e11d2e;
     color: #fff;
     font-size: 12px;

@@ -248,6 +248,51 @@
     font-size: 12px;
     padding: 3px 10px;
   }
+  .preview {
+    margin: 14px 0 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+  }
+  .preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: #fbfdff;
+    flex-wrap: wrap;
+  }
+  .preview-title { font-weight: 600; font-size: 14px; }
+  .preview-pager { display: flex; align-items: center; gap: 8px; }
+  .preview-pageno {
+    min-width: 56px; text-align: center; font-size: 13px; color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  #previewPageInput {
+    width: 64px; border: 1px solid var(--line); border-radius: 8px;
+    padding: 4px 8px; font-size: 13px; color: var(--ink); background: #fff;
+  }
+  .preview-scroller { position: relative; overflow: hidden; background: #f4f7fb; }
+  .preview-scroller canvas { display: block; }
+  .preview-thumbstrip {
+    display: flex; overflow-x: auto; gap: 6px; padding: 10px 12px;
+    background: #fbfdff; border-top: 1px solid var(--line);
+  }
+  .preview-thumb {
+    flex: 0 0 auto; width: 36px; height: 36px;
+    border: 2px solid transparent; border-radius: 6px; cursor: pointer;
+    background: #fff; color: var(--ink); font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums; padding: 0;
+  }
+  .preview-thumb.active { border-color: var(--accent); background: #eef4ff; }
+  .preview-thumb.skip {
+    background: #f4f7fb; color: var(--muted); cursor: not-allowed;
+    opacity: 0.55;
+  }
   .col-seg {
     display: inline-flex;
     border: 1px solid var(--line);
@@ -360,6 +405,22 @@
 
         <div class="status" id="status">等待文件</div>
 
+        <div class="preview" id="preview" hidden>
+          <div class="preview-head">
+            <span class="preview-title">页面预览</span>
+            <div class="preview-pager">
+              <button class="ghost" id="prevPage" type="button" aria-label="上一页">上一页</button>
+              <span class="preview-pageno" id="previewPageNo">第 1 页</span>
+              <button class="ghost" id="nextPage" type="button" aria-label="下一页">下一页</button>
+            </div>
+            <input id="previewPageInput" type="number" min="1" value="1" aria-label="跳转页码">
+          </div>
+          <div class="preview-scroller" id="previewScroller">
+            <canvas id="previewCanvas" width="900" height="560" aria-label="页面预览"></canvas>
+          </div>
+          <div class="preview-thumbstrip" id="previewThumbs" aria-label="页码"></div>
+        </div>
+
         <div class="split-control">
           <span class="col-seg" id="colSeg" role="group" aria-label="栏数">
             <button type="button" data-cols="2" class="active">两栏</button>
@@ -416,8 +477,9 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261224a"></script>
-  <script src="./jszip.min.js?v=20261224a"></script>
-  <script src="./app.js?v=20261224a"></script>
+  <script src="./pdf-lib.min.js?v=20261224b"></script>
+  <script src="./pdf.js?v=20261224b"></script>
+  <script src="./jszip.min.js?v=20261224b"></script>
+  <script src="./app.js?v=20261224b"></script>
 </body>
 </html>

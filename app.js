@@ -22,6 +22,13 @@
   const splitPos2Input = $("#splitPos2");
   const splitPos2Value = $("#splitPos2Value");
   const colSeg        = $("#colSeg");
+  const previewBox      = $("#preview");
+  const previewCanvas   = $("#previewCanvas");
+  const previewPageNo   = $("#previewPageNo");
+  const previewPageInput = $("#previewPageInput");
+  const prevPageBtn     = $("#prevPage");
+  const nextPageBtn     = $("#nextPage");
+  const previewThumbs   = $("#previewThumbs");
   const rangesInput   = $("#ranges");
   const cutMemBtn     = $("#clearCutMem");
   const printPlanBox  = $("#printPlan");
@@ -36,6 +43,10 @@
   let splitPos = 50;
   let splitPos2 = 66;
   let colCount = 2;   // 2 = 两栏（一刀），3 = 三栏（两刀）
+  let previewDoc = null;      // pdf.js 文档（拷贝的字节，避免 detached ArrayBuffer）
+  let previewPage = 1;
+  let previewTotal = 0;
+  let previewSkipPage = 0;    // 页段起点：起点前的页不拆分，预览里标灰
   let sourceFingerprint = "";
   let resultIsZip = false;
   const CUT_MEM_KEY = "pdf-split-cut-positions";
@@ -68,6 +79,7 @@
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
     if (persist) rememberCut();
+    redrawPreview();
   }
 
   function setSplitPos2(value, persist = true) {
@@ -78,6 +90,7 @@
     if (splitPos2Input) splitPos2Input.value = String(splitPos2);
     if (splitPos2Value) splitPos2Value.textContent = splitPos2 + "%";
     if (persist) rememberCut();
+    redrawPreview();
   }
 
   // 兼容旧记忆（数字=两栏第一刀）
@@ -110,6 +123,7 @@
       if (colCount === 3 && splitPos < 10) setSplitPos(33, false);
     }
     if (persist) rememberCut();
+    redrawPreview();
   }
 
   function restoreStoredCut(fingerprint, label) {
@@ -152,6 +166,14 @@
     applyColCount(2, false);
     setSplitPos(50, false);
     setSplitPos2(66, false);
+    previewPageData = null;
+    previewImg = null;
+    previewImgReady = false;
+    if (previewDoc) { try { previewDoc.destroy(); } catch (_) {} previewDoc = null; }
+    previewTotal = 0;
+    previewPage = 1;
+    if (previewBox) previewBox.hidden = true;
+    if (previewThumbs) previewThumbs.innerHTML = "";
     fileInput.value = "";
     fileline.hidden = true;
     filename.textContent = "";
@@ -190,10 +212,12 @@
       if (sourceIsImage) {
         sourceFingerprint = "img|" + file.name + "|" + file.size;
         restoreStoredCut(sourceFingerprint, "图片");
+        renderPreview();
       } else {
         // PDF 指纹用文件 名称+大小 作为稳定 key；页数只在拆分时解析，避免加载阶段失败
         sourceFingerprint = "pdf|" + file.name + "|" + file.size;
         restoreStoredCut(sourceFingerprint, "文件");
+        renderPreview();
       }
     } catch (err) {
       console.error(err);
@@ -335,6 +359,225 @@
       setStatus("拆分失败：" + (err.message || err) + "。请确认文件是有效的 PDF", "warn");
     } finally {
       splitBtn.disabled = false;
+    }
+  }
+
+  // ===== 预览：画在 canvas 上，和 pdf-lib 拆分用同一套坐标，所见即所得 =====
+  function previewCutPcts() {
+    return colCount === 3 ? [splitPos, splitPos2] : [splitPos];
+  }
+
+  function previewRangesParsed() {
+    // 与 parseRanges 同规则，但允许 total 未知（预览阶段）
+    if (!rangesInput) return [[1, Infinity]];
+    const lines = rangesInput.value.split("\n").map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return [[1, Infinity]];
+    const out = [];
+    for (const line of lines) {
+      const m = line.match(/^(\d+)\s*[-~]\s*(\d+)$|^(\d+)$/);
+      if (m[1]) out.push([Number(m[1]), Number(m[2])]);
+      else out.push([Number(m[3]), Number(m[3])]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out;
+  }
+
+  function redrawPreview() {
+    if (!previewCanvas) return;
+    const ctx = previewCanvas.getContext("2d");
+    const cw = previewCanvas.width, ch = previewCanvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+    if (previewImgReady) {
+      // 图片：按宽高比居中
+      const r = Math.min(cw / previewImgW, ch / previewImgH, 1);
+      const dw = Math.floor(previewImgW * r), dh = Math.floor(previewImgH * r);
+      const dx = Math.floor((cw - dw) / 2), dy = Math.floor((ch - dh) / 2);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
+      ctx.drawImage(previewImg, dx, dy, dw, dh);
+      drawCutHandles(ctx, dx, dw, ch, false);
+    } else if (previewPageData) {
+      const p = previewPageData;
+      const r = Math.min(cw / p.vw, ch / p.vh, 1.4);
+      const dw = Math.floor(p.vw * r), dh = Math.floor(p.vh * r);
+      const dx = Math.floor((cw - dw) / 2), dy = Math.floor((ch - dh) / 2);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
+      ctx.drawImage(p.canvas, dx, dy, dw, dh);
+      // 该页在页段起点之前（不会被拆分）：置灰提示
+      if (previewSkipPage && previewPage < previewSkipPage) {
+        ctx.fillStyle = "rgba(244,247,251,0.72)";
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.fillStyle = "#52606d";
+        ctx.font = "14px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
+        ctx.fillText("第 " + previewPage + " 页不在拆分范围（页段从第 " + previewSkipPage + " 页开始），此页原样保留", 12, 24);
+      }
+      drawCutHandles(ctx, dx, dw, ch, false);
+    } else {
+      ctx.fillStyle = "#f4f7fb";
+      ctx.fillRect(0, 0, cw, ch);
+    }
+  }
+
+  let previewImg = null, previewImgW = 0, previewImgH = 0, previewImgReady = false;
+  let previewPageData = null; // { canvas, vw, vh }
+
+  function drawCutHandles(ctx, pageLeft, pageW, canvasH, showPct) {
+    const cuts = previewCutPcts();
+    // 页段起点前的页：整个预览置灰，提示"此页不会被拆分"
+    // 栏区高亮（浅色底）+ 红色切线把手
+    const starts = [0].concat(cuts.map(c => pageLeft + pageW * c / 100));
+    const ends = cuts.map(c => pageLeft + pageW * c / 100).concat([pageLeft + pageW]);
+    ctx.save();
+    for (let k = 0; k < starts.length; k++) {
+      // 栏编号
+      ctx.fillStyle = "rgba(21,94,239,0.06)";
+      ctx.fillRect(starts[k], 0, ends[k] - starts[k], canvasH);
+      ctx.fillStyle = "rgba(21,94,239,0.9)";
+      ctx.font = "bold 14px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
+      ctx.fillText("栏" + (k + 1), starts[k] + 6, 20);
+    }
+    for (let k = 0; k < cuts.length; k++) {
+      const x = pageLeft + pageW * cuts[k] / 100;
+      ctx.strokeStyle = "#e11d2e";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvasH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // 把手
+      const top = 8 + k * 26;
+      ctx.fillStyle = "#e11d2e";
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x - 14, top, 28, 18, 4) : ctx.fillRect(x - 14, top, 28, 18);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = "11px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(cuts[k] + "%", x, top + 13);
+      ctx.textAlign = "start";
+    }
+    ctx.restore();
+  }
+
+  async function renderPreview() {
+    if (!previewBox || !sourceBytes) return;
+    previewPage = 1;
+    previewSkipPage = 0;
+    previewPageData = null;
+    previewImgReady = false;
+    previewImg = null;
+
+    // 同步页段起点（预览第 1 页若不在任何页段内 → 标记跳过）
+    const ranges = previewRangesParsed();
+    previewSkipPage = ranges.length ? Math.min(...ranges.map(r => r[0])) : 0;
+
+    if (sourceIsImage) {
+      // 图片：直接用 <img> 画
+      const mime = sourceBytes[0] === 0xFF ? "image/jpeg" : "image/png";
+      const url = URL.createObjectURL(new Blob([sourceBytes], { type: mime }));
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      previewImg = img;
+      previewImgW = img.naturalWidth;
+      previewImgH = img.naturalHeight;
+      previewImgReady = true;
+      previewTotal = 1;
+      previewBox.hidden = false;
+      buildPreviewThumbs(1, false);
+      redrawPreview();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    // PDF：pdf.js 渲染（用字节拷贝，防 detached ArrayBuffer）
+    try {
+      if (previewDoc) { try { await previewDoc.destroy(); } catch (_) {} previewDoc = null; }
+      const task = pdfjsLib.getDocument({ data: sourceBytes.slice(0), disableWorker: true });
+      const doc = await task;
+      previewDoc = doc.getPage ? doc : (doc._capability ? await doc._capability.promise : doc);
+      previewTotal = previewDoc.numPages || 1;
+      previewPageInput.max = String(previewTotal);
+      buildPreviewThumbs(previewTotal, true);
+      await showPreviewPage(previewPage);
+      previewBox.hidden = false;
+    } catch (err) {
+      console.warn("preview render failed:", err);
+      previewBox.hidden = true;
+    }
+  }
+
+  async function showPreviewPage(n) {
+    if (!previewDoc) return;
+    n = Math.max(1, Math.min(previewTotal || 1, n));
+    previewPage = n;
+    if (previewPageNo) previewPageNo.textContent = "第 " + n + " 页 / " + previewTotal;
+    if (previewPageInput) previewPageInput.value = String(n);
+    if (prevPageBtn) prevPageBtn.disabled = n <= 1;
+    if (nextPageBtn) nextPageBtn.disabled = n >= previewTotal;
+    markThumbActive(n);
+    try {
+      const page = await previewDoc.getPage(n);
+      const vp = page.getViewport({ scale: 1 });
+      const r = 2; // 预览清晰度
+      const viewport = page.getViewport({ scale: r });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const task = page.render({ canvasContext: ctx, viewport });
+      task.onGarbageCollecting = function () {};
+      await task.promise;
+      previewPageData = { canvas, vw: vp.width * r, vh: vp.height * r };
+      redrawPreview();
+    } catch (err) {
+      console.warn("page render failed:", err);
+      previewPageData = null;
+      redrawPreview();
+    }
+  }
+
+  function buildPreviewThumbs(total, isPdf) {
+    if (!previewThumbs) return;
+    previewThumbs.innerHTML = "";
+    const limit = Math.min(total, 12);
+    for (let i = 1; i <= limit; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "preview-thumb";
+      b.textContent = String(i);
+      b.setAttribute("data-page", String(i));
+      b.addEventListener("click", () => showPreviewPage(i));
+      previewThumbs.append(b);
+    }
+    if (total > limit) {
+      const more = document.createElement("span");
+      more.className = "preview-thumb skip";
+      more.textContent = "…";
+      more.title = "共 " + total + " 页，可用页码框跳转";
+      previewThumbs.append(more);
+    }
+  }
+
+  function markThumbActive(n) {
+    if (!previewThumbs) return;
+    previewThumbs.querySelectorAll(".preview-thumb[data-page]").forEach((b) => {
+      b.classList.toggle("active", Number(b.getAttribute("data-page")) === n);
+    });
+  }
+
+  function wirePreview() {
+    if (prevPageBtn) prevPageBtn.addEventListener("click", () => showPreviewPage(previewPage - 1));
+    if (nextPageBtn) nextPageBtn.addEventListener("click", () => showPreviewPage(previewPage + 1));
+    if (previewPageInput) {
+      previewPageInput.addEventListener("change", () => {
+        const v = Number(previewPageInput.value);
+        if (Number.isFinite(v)) showPreviewPage(Math.floor(v));
+      });
     }
   }
 
@@ -547,6 +790,7 @@
     }
   });
 
+  wirePreview();
   resetState().catch(() => {});
 
 })();

@@ -304,6 +304,44 @@
     margin: 8px 0 0;
     font-size: 12px;
   }
+  .preview {
+    position: relative;
+    margin: 16px 0 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .preview canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .preview-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-1px);
+    background: #e11d2e;
+    box-shadow: 0 0 0 1px rgba(225, 29, 46, 0.12);
+    pointer-events: none;
+  }
+  .preview-tag {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #e11d2e;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 999px;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
   @media (max-width: 760px) {
     .split-control {
       flex-wrap: wrap;
@@ -335,6 +373,12 @@
         </div>
 
         <div class="status" id="status">等待文件</div>
+
+        <div class="preview" id="preview" hidden>
+          <canvas id="previewCanvas" width="900" height="520" aria-label="首页预览"></canvas>
+          <div class="preview-line" id="previewLine" aria-hidden="true"></div>
+          <div class="preview-tag" id="previewTag">切线</div>
+        </div>
 
         <div class="split-control">
           <label for="splitPos">分割位置</label>
@@ -385,8 +429,8 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261223b"></script>
-  <script src="./jszip.min.js?v=20261223b"></script>
-  <script src="./app.js?v=20261223b"></script>
+  <script src="./pdf-lib.min.js?v=20261223c"></script>
+  <script src="./jszip.min.js?v=20261223c"></script>
+  <script src="./app.js?v=20261223c"></script>
 </body>
 </html>

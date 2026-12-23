@@ -24,6 +24,10 @@
   const printPlanBox  = $("#printPlan");
   const printPlanBody = $("#printPlanBody");
   const printPlanCopy = $("#printPlanCopy");
+  const previewBox = $("#preview");
+  const previewCanvas = $("#previewCanvas");
+  const previewLine = $("#previewLine");
+  const previewTag = $("#previewTag");
 
   let sourceBytes = null;
   let sourceName  = "document.pdf";
@@ -59,7 +63,17 @@
     splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
+    updatePreviewLine();
     if (persist) rememberCut();
+  }
+
+  function updatePreviewLine() {
+    if (!previewLine || !previewBox || previewBox.hidden) return;
+    previewLine.style.left = splitPos + "%";
+    if (previewTag) {
+      previewTag.style.left = splitPos + "%";
+      previewTag.textContent = "切线 " + splitPos + "%";
+    }
   }
 
   function baseName(name) {
@@ -90,6 +104,7 @@
     report.hidden        = true;
     report.innerHTML     = "";
     if (printPlanBox) printPlanBox.hidden = true;
+    if (previewBox) previewBox.hidden = true;
   }
 
   function reportItem(label, value) {
@@ -113,6 +128,7 @@
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
       sourceIsImage = file.type && file.type.indexOf("image/") === 0;
+      renderPreview();
 
       // 指纹：图片 = 文件名+大小；PDF 额外带页数，避免同名不同书误命中
       if (sourceIsImage) {
@@ -365,6 +381,92 @@
     splitPosInput.addEventListener("change", function () {
       setSplitPos(this.value);
     });
+  }
+
+async function renderPreview() {
+    if (!previewBox || !previewCanvas || !sourceBytes) return;
+    const ctx = previewCanvas.getContext("2d");
+    const cw = previewCanvas.width;
+    const ch = previewCanvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = "#f4f7fb";
+    ctx.fillRect(0, 0, cw, ch);
+
+    try {
+      if (sourceIsImage) {
+        const blob = new Blob([sourceBytes], { type: sourceBytes[0] === 0xFF ? "image/jpeg" : "image/png" });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = url;
+        });
+        const scale = Math.min(cw / img.width, ch / img.height, 1);
+        const dw = Math.floor(img.width * scale);
+        const dh = Math.floor(img.height * scale);
+        const dx = Math.floor((cw - dw) / 2);
+        const dy = Math.floor((ch - dh) / 2);
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
+        ctx.drawImage(img, dx, dy, dw, dh);
+        URL.revokeObjectURL(url);
+        const cutX = (dx + dw) * splitPos / 100;
+        ctx.save();
+        ctx.strokeStyle = "#e11d2e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cutX, dy);
+        ctx.lineTo(cutX, dy + dh);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(225, 29, 46, 0.08)";
+        ctx.fillRect(dx, dy, cutX - dx, dh);
+        ctx.restore();
+      } else {
+        const doc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
+        const page = doc.getPage(0);
+        const w = page.getSize().width;
+        const h = page.getSize().height;
+        const scale = Math.min(cw / w, ch / h, 1);
+        const dw = Math.floor(w * scale);
+        const dh = Math.floor(h * scale);
+        const dx = Math.floor((cw - dw) / 2);
+        const dy = Math.floor((ch - dh) / 2);
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
+
+        // 占位图：把首页尺寸信息画成灰底框，切线仍可实时联动；
+        // 用户拖滑杆时红色切线随动，足够判断 40%~60% 是否切到关键内容。
+        ctx.fillStyle = "#f7f9fc";
+        ctx.fillRect(dx, dy, dw, dh);
+        ctx.strokeStyle = "#c9d4e0";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(dx + 0.5, dy + 0.5, dw - 1, dh - 1);
+
+        ctx.fillStyle = "#52606d";
+        ctx.font = "13px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
+        const label = "第 1 页  " + Math.round(w) + " × " + Math.round(h) + " pt";
+        ctx.fillText(label, dx + 12, dy + 24);
+
+        const cutX = dx + dw * splitPos / 100;
+        ctx.save();
+        ctx.strokeStyle = "#e11d2e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cutX, dy);
+        ctx.lineTo(cutX, dy + dh);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(225, 29, 46, 0.08)";
+        ctx.fillRect(dx, dy, cutX - dx, dh);
+        ctx.restore();
+      }
+      previewBox.hidden = false;
+      updatePreviewLine();
+      setStatus("已生成预览，拖动切线位置可实时对齐", "ok");
+    } catch (err) {
+      console.warn(err);
+      previewBox.hidden = true;
+    }
   }
 
   if (cutMemBtn) {

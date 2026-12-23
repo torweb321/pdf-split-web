@@ -19,6 +19,9 @@
   const report     = $("#report");
   const splitPosInput = $("#splitPos");
   const splitPosValue = $("#splitPosValue");
+  const splitPos2Input = $("#splitPos2");
+  const splitPos2Value = $("#splitPos2Value");
+  const colSeg        = $("#colSeg");
   const rangesInput   = $("#ranges");
   const cutMemBtn     = $("#clearCutMem");
   const printPlanBox  = $("#printPlan");
@@ -31,6 +34,8 @@
   let resultName  = "split.pdf";
   let sourceIsImage = false;
   let splitPos = 50;
+  let splitPos2 = 66;
+  let colCount = 2;   // 2 = 两栏（一刀），3 = 三栏（两刀）
   let sourceFingerprint = "";
   let resultIsZip = false;
   const CUT_MEM_KEY = "pdf-split-cut-positions";
@@ -50,16 +55,79 @@
   function rememberCut() {
     if (!sourceFingerprint) return;
     const map = cutMemMap();
-    map[sourceFingerprint] = splitPos;
+    map[sourceFingerprint] = { colCount: colCount, cut1: splitPos, cut2: splitPos2 };
     try { localStorage.setItem(CUT_MEM_KEY, JSON.stringify(map)); } catch (_) {}
   }
 
   function setSplitPos(value, persist = true) {
     const num = Number(value);
     splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
+    // 三栏时第一刀不能再大于 60（要留给第二刀），且需小于第二刀
+    if (colCount === 3 && splitPos >= splitPos2 - 10) splitPos = Math.max(20, splitPos2 - 10);
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
     if (persist) rememberCut();
+  }
+
+  function setSplitPos2(value, persist = true) {
+    const num = Number(value);
+    splitPos2 = Number.isFinite(num) ? Math.min(90, Math.max(30, num)) : 66;
+    // 第二刀必须明显在第一刀右侧
+    if (splitPos2 <= splitPos + 10) splitPos2 = Math.min(90, splitPos + 10);
+    if (splitPos2Input) splitPos2Input.value = String(splitPos2);
+    if (splitPos2Value) splitPos2Value.textContent = splitPos2 + "%";
+    if (persist) rememberCut();
+  }
+
+  // 兼容旧记忆（数字=两栏第一刀）
+  function storedCut(entry) {
+    if (entry && typeof entry === "object") {
+      return {
+        colCount: entry.colCount === 3 ? 3 : 2,
+        cut1: Number.isFinite(entry.cut1) ? entry.cut1 : 50,
+        cut2: Number.isFinite(entry.cut2) ? entry.cut2 : 66,
+      };
+    }
+    return { colCount: 2, cut1: Number.isFinite(entry) ? entry : 50, cut2: 66 };
+  }
+
+  function applyColCount(n, persist = false) {
+    colCount = n === 3 ? 3 : 2;
+    const showSecond = colCount === 3;
+    if (colSeg) {
+      colSeg.querySelectorAll("button").forEach((b) => {
+        b.classList.toggle("active", Number(b.getAttribute("data-cols")) === colCount);
+      });
+    }
+    if (splitPos2Input) splitPos2Input.hidden = !showSecond;
+    if (splitPos2Value) splitPos2Value.hidden = !showSecond;
+    const label2 = document.getElementById("splitPos2Label");
+    if (label2) label2.hidden = !showSecond;
+    // 第一刀取值范围：两栏 40-60；三栏 20-60
+    if (splitPosInput) {
+      splitPosInput.min = String(colCount === 3 ? 20 : 40);
+      if (colCount === 3 && splitPos < 20) setSplitPos(33, false);
+    }
+    if (persist) rememberCut();
+  }
+
+  function restoreStoredCut(fingerprint, label) {
+    const entry = cutMemMap()[fingerprint];
+    if (entry === undefined) {
+      applyColCount(2, false);
+      setSplitPos(50, false);
+      setSplitPos2(66, false);
+      setStatus(label + "已就绪，点击「开始拆分」", "ok");
+      return;
+    }
+    const s = storedCut(entry);
+    applyColCount(s.colCount, false);
+    setSplitPos(s.cut1, false);
+    if (s.colCount === 3) setSplitPos2(s.cut2, false);
+    const desc = s.colCount === 3
+      ? "三栏 切线 " + s.cut1 + "% / " + s.cut2 + "%"
+      : "两栏 切线 " + s.cut1 + "%";
+    setStatus("已套用记忆：" + desc + "，点击「开始拆分」", "ok");
   }
 
 
@@ -80,7 +148,9 @@
     resultName  = "split.pdf";
     sourceIsImage = false;
     sourceFingerprint = "";
+    applyColCount(2, false);
     setSplitPos(50, false);
+    setSplitPos2(66, false);
     fileInput.value = "";
     fileline.hidden = true;
     filename.textContent = "";
@@ -118,23 +188,11 @@
       // 指纹：图片 = 文件名+大小；PDF 额外带页数，避免同名不同书误命中
       if (sourceIsImage) {
         sourceFingerprint = "img|" + file.name + "|" + file.size;
-        const stored = cutMemMap()[sourceFingerprint];
-        if (Number.isFinite(stored)) {
-          setSplitPos(stored, false);
-          setStatus("已套用记忆的切线 " + stored + "%，点击「开始拆分」", "ok");
-        } else {
-          setStatus("图片已就绪，点击「开始拆分」", "ok");
-        }
+        restoreStoredCut(sourceFingerprint, "图片");
       } else {
         // PDF 指纹用文件 名称+大小 作为稳定 key；页数只在拆分时解析，避免加载阶段失败
         sourceFingerprint = "pdf|" + file.name + "|" + file.size;
-        const stored = cutMemMap()[sourceFingerprint];
-        if (Number.isFinite(stored)) {
-          setSplitPos(stored, false);
-          setStatus("已套用记忆的切线 " + stored + "%，点击「开始拆分」", "ok");
-        } else {
-          setStatus("文件已就绪，点击「开始拆分」", "ok");
-        }
+        restoreStoredCut(sourceFingerprint, "文件");
       }
     } catch (err) {
       console.error(err);
@@ -206,26 +264,37 @@
       const singleRange = ranges.length === 1 && ranges[0][0] === 1 && ranges[0][1] === total;
       const segDocs = [];
 
-      // 固定规则：不判断横竖，每一页一律左右裁切；左半先输出，右半后输出。
+      // 每页按 colCount 切分：2 栏 = 一刀成 2 块；3 栏 = 两刀成 3 块。
+      // 块按从左到右顺序输出，不旋转、不整体缩放。
+      const cutPcts = colCount === 3 ? [splitPos, splitPos2] : [splitPos];
+      const cutDesc = colCount === 3
+        ? "三栏 " + splitPos + "% / " + splitPos2 + "%"
+        : "两栏 " + splitPos + "%";
+      const outSuffix = colCount === 3 ? "三栏拆分" : "左右拆分";
       for (const [a, b] of ranges) {
         const outDoc = await PDFDocument.create();
         for (let i = a - 1; i <= b - 1; i++) {
           const w = srcDoc.getPage(i).getSize().width;
           const h = srcDoc.getPage(i).getSize().height;
-          const cutX = w * splitPos / 100;
           const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
 
-          const leftIdx = outDoc.getPageCount();
-          outDoc.addPage([cutX, h]).drawPage(embedded);
-
-          outDoc.addPage([w - cutX, h]).drawPage(embedded, { x: -cutX, y: 0 });
-          const rightIdx = outDoc.getPageCount() - 1;
-
-          reportItem("原第 " + (i + 1) + " 页",
-            "→ 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
+          // 计算切分点（页面坐标）
+          const points = cutPcts.map((p) => w * (p / 100));
+          const starts = [0].concat(points);
+          const ends   = points.concat([w]);
+          const baseIdx = outDoc.getPageCount();
+          for (let k = 0; k < starts.length; k++) {
+            const segW = ends[k] - starts[k];
+            outDoc.addPage([segW, h]).drawPage(embedded, { x: -starts[k], y: 0 });
+          }
+          const pageLabels = [];
+          for (let k = 0; k < starts.length; k++) {
+            pageLabels.push("第" + (k + 1) + "块→输出第 " + (baseIdx + k + 1) + " 页");
+          }
+          reportItem("原第 " + (i + 1) + " 页", pageLabels.join("，") + "（" + cutDesc + "）");
         }
 
-        const segName = withSuffix(sourceName, singleRange ? "左右拆分" : "第" + a + "-" + b + "页_左右拆分");
+        const segName = withSuffix(sourceName, singleRange ? outSuffix : "第" + a + "-" + b + "页_" + outSuffix);
         const segBytes = await outDoc.save();
         segDocs.push({ name: segName, bytes: segBytes, pages: outDoc.getPageCount() });
 
@@ -239,7 +308,7 @@
         resultName  = segDocs[0].name;
         resultIsZip = false;
         summaryTxt.textContent =
-          total + " 页输入 → " + segDocs[0].pages + " 页输出 · 每页一律左右拆分（" + splitPos + "%）";
+          total + " 页输入 → " + segDocs[0].pages + " 页输出 · 每页" + cutDesc;
         showPrintPlan(segDocs[0].pages);
       } else {
         const zip = new globalThis.JSZip();
@@ -247,11 +316,11 @@
         const blob = await zip.generateAsync({ type: "blob" });
         // Node 测试环境没有 Blob，回退为 Uint8Array
         resultBytes = (typeof Blob !== "undefined") ? blob : new Uint8Array(await blob.arrayBuffer());
-        resultName  = baseName(sourceName) + "_左右拆分_共" + ranges.length + "段.zip";
+        resultName  = baseName(sourceName) + "_" + outSuffix + "_共" + ranges.length + "段.zip";
         resultIsZip = true;
         summaryTxt.textContent =
           total + " 页输入 → " + ranges.length + " 段 / " + segDocs.reduce((n, s) => n + s.pages, 0) +
-          " 页输出（" + splitPos + "%），已打包 ZIP";
+          " 页输出（" + cutDesc + "），已打包 ZIP";
         showPrintPlan(null);
       }
 
@@ -360,26 +429,30 @@
 
     const w = embedded.width;
     const h = embedded.height;
-    // 固定规则：不判断横竖，图片一律左右裁切，左半先输出，右半后输出。
-    const cutX = w * splitPos / 100;
-
-    const leftPage = outDoc.addPage([cutX, h]);
-    leftPage.drawImage(embedded, { x: 0, y: 0, width: cutX, height: h });
-    const leftIdx = outDoc.getPageCount() - 1;
-
-    const rightPage = outDoc.addPage([w - cutX, h]);
-    rightPage.drawImage(embedded, { x: -cutX, y: 0, width: w - cutX, height: h });
-    const rightIdx = outDoc.getPageCount() - 1;
-
-    reportItem("图片 " + sourceName,
-      w + "×" + h + " → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) +
-      " 页（" + splitPos + "%）");
+    // 与 PDF 相同的切分规则：2 栏一刀 / 3 栏两刀，从左到右输出。
+    const cutPcts = colCount === 3 ? [splitPos, splitPos2] : [splitPos];
+    const points = cutPcts.map((p) => w * (p / 100));
+    const starts = [0].concat(points);
+    const ends   = points.concat([w]);
+    const baseIdx = outDoc.getPageCount();
+    for (let k = 0; k < starts.length; k++) {
+      const page = outDoc.addPage([ends[k] - starts[k], h]);
+      page.drawImage(embedded, { x: -starts[k], y: 0, width: ends[k] - starts[k], height: h });
+    }
+    const cutDesc = colCount === 3
+      ? "三栏 " + splitPos + "% / " + splitPos2 + "%"
+      : "两栏 " + splitPos + "%";
+    const pageLabels = [];
+    for (let k = 0; k < starts.length; k++) {
+      pageLabels.push("第" + (k + 1) + "块→输出第 " + (baseIdx + k + 1) + " 页");
+    }
+    reportItem("图片 " + sourceName, w + "×" + h + " → " + pageLabels.join("，") + "（" + cutDesc + "）");
 
     resultBytes = await outDoc.save();
-    resultName  = withSuffix(sourceName, "左右拆分");
+    resultName  = withSuffix(sourceName, colCount === 3 ? "三栏拆分" : "左右拆分");
 
     summaryTxt.textContent =
-      "1 张图片 → " + outDoc.getPageCount() + " 页输出（" + (mime || "unknown") + "）";
+      "1 张图片 → " + outDoc.getPageCount() + " 页输出（" + cutDesc + "，" + (mime || "unknown") + "）";
     summaryBox.hidden = false;
     downloadBtn.disabled = false;
     dlAgain.disabled     = false;
@@ -395,11 +468,29 @@
     });
   }
 
+  if (splitPos2Input) {
+    splitPos2Input.addEventListener("input", function () {
+      setSplitPos2(this.value);
+    });
+    splitPos2Input.addEventListener("change", function () {
+      setSplitPos2(this.value);
+    });
+  }
+
+  if (colSeg) {
+    colSeg.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-cols]");
+      if (btn) applyColCount(Number(btn.getAttribute("data-cols")));
+    });
+  }
+
   if (cutMemBtn) {
     cutMemBtn.addEventListener("click", () => {
       try { localStorage.removeItem(CUT_MEM_KEY); } catch (_) {}
+      applyColCount(2, false);
       setSplitPos(50, false);
-      setStatus("已清除切线记忆，恢复默认 50%", "ok");
+      setSplitPos2(66, false);
+      setStatus("已清除切线记忆，恢复默认两栏 50%", "ok");
     });
   }
 

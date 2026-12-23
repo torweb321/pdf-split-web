@@ -232,6 +232,7 @@
     margin: 14px 0 0;
     color: var(--muted);
     font-size: 13px;
+    flex-wrap: wrap;
   }
   .split-control input {
     width: 150px;
@@ -246,6 +247,27 @@
   .split-control .ghost {
     font-size: 12px;
     padding: 3px 10px;
+  }
+  .col-seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .col-seg button {
+    border: 0;
+    background: #fff;
+    color: var(--ink);
+    font-size: 13px;
+    padding: 4px 12px;
+    cursor: pointer;
+  }
+  .col-seg button + button {
+    border-left: 1px solid var(--line);
+  }
+  .col-seg button.active {
+    background: var(--accent);
+    color: #fff;
   }
   .ranges-box {
     margin: 14px 0 0;
@@ -328,7 +350,7 @@
         <label class="dropzone" id="dropzone">
           <input id="file" type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,image/png,.png">
           <strong>选择或拖入文件</strong>
-          <p>支持 PDF 和图片（JPG / PNG）。每一页一律左右拆成两页，不旋转、不缩放内容。</p>
+          <p>支持 PDF 和图片（JPG / PNG）。可按两栏或三栏拆页，不旋转、不缩放内容。</p>
         </label>
 
         <div class="fileline" id="fileline" hidden>
@@ -339,9 +361,16 @@
         <div class="status" id="status">等待文件</div>
 
         <div class="split-control">
-          <label for="splitPos">分割位置</label>
-          <input id="splitPos" type="range" min="40" max="60" step="1" value="50" aria-label="分割位置">
+          <span class="col-seg" id="colSeg" role="group" aria-label="栏数">
+            <button type="button" data-cols="2" class="active">两栏</button>
+            <button type="button" data-cols="3">三栏</button>
+          </span>
+          <label for="splitPos" id="splitPosLabel">第一刀</label>
+          <input id="splitPos" type="range" min="40" max="60" step="1" value="50" aria-label="第一刀位置">
           <output id="splitPosValue" for="splitPos">50%</output>
+          <label for="splitPos2" id="splitPos2Label" hidden>第二刀</label>
+          <input id="splitPos2" type="range" min="30" max="90" step="1" value="66" aria-label="第二刀位置" hidden>
+          <output id="splitPos2Value" for="splitPos2">66%</output>
           <button class="ghost" id="clearCutMem" type="button">清除记忆</button>
         </div>
 

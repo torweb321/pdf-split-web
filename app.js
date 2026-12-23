@@ -61,9 +61,10 @@
 
   function setSplitPos(value, persist = true) {
     const num = Number(value);
-    splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
-    // 三栏时第一刀不能再大于 60（要留给第二刀），且需小于第二刀
-    if (colCount === 3 && splitPos >= splitPos2 - 10) splitPos = Math.max(20, splitPos2 - 10);
+    const minPos = colCount === 3 ? 10 : 40;
+    splitPos = Number.isFinite(num) ? Math.min(60, Math.max(minPos, num)) : 50;
+    // 三栏时第一刀必须与第二刀保持至少 10% 间隔
+    if (colCount === 3 && splitPos >= splitPos2 - 10) splitPos = Math.max(minPos, splitPos2 - 10);
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
     if (persist) rememberCut();
@@ -105,8 +106,8 @@
     if (label2) label2.hidden = !showSecond;
     // 第一刀取值范围：两栏 40-60；三栏 20-60
     if (splitPosInput) {
-      splitPosInput.min = String(colCount === 3 ? 20 : 40);
-      if (colCount === 3 && splitPos < 20) setSplitPos(33, false);
+      splitPosInput.min = String(colCount === 3 ? 10 : 40);
+      if (colCount === 3 && splitPos < 10) setSplitPos(33, false);
     }
     if (persist) rememberCut();
   }

@@ -3,7 +3,6 @@
 
 (function () {
   const { PDFDocument } = globalThis.PDFLib;
-  const pdfjsLib = globalThis.pdfjsLib;
 
   const $ = (sel) => document.querySelector(sel);
   const fileInput  = $("#file");
@@ -25,15 +24,6 @@
   const printPlanBox  = $("#printPlan");
   const printPlanBody = $("#printPlanBody");
   const printPlanCopy = $("#printPlanCopy");
-  const previewBox = $("#preview");
-  const previewCanvas = $("#previewCanvas");
-  const previewLine = $("#previewLine");
-  const previewTag = $("#previewTag");
-  const previewPageNo = $("#previewPageNo");
-  const previewPageInput = $("#previewPageInput");
-  const prevPageBtn = $("#prevPage");
-  const nextPageBtn = $("#nextPage");
-  const previewThumbs = $("#previewThumbs");
 
   let sourceBytes = null;
   let sourceName  = "document.pdf";
@@ -43,9 +33,6 @@
   let splitPos = 50;
   let sourceFingerprint = "";
   let resultIsZip = false;
-  let previewTotalPages = 0;
-  let previewCurrentPage = 1;
-  let previewPdfDoc = null;
   const CUT_MEM_KEY = "pdf-split-cut-positions";
 
   function setStatus(text, kind) {
@@ -72,46 +59,9 @@
     splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
-    updatePreviewLine();
     if (persist) rememberCut();
   }
 
-  let previewPageBox = { left: 0, right: 0 };
-
-  function setPreviewPageBox(left, right) {
-    previewPageBox = { left, right };
-  }
-
-  function syncPreviewLineBox() {
-    if (!previewLine || !previewCanvas) return;
-    const canvasCssH = previewCanvas.clientHeight || 0;
-    if (canvasCssH > 0) {
-      previewLine.style.top = "0";
-      previewLine.style.height = canvasCssH + "px";
-      previewLine.style.bottom = "auto";
-    }
-  }
-
-  function updatePreviewLine() {
-    if (!previewLine || !previewTag || !previewBox || previewBox.hidden || !previewCanvas) return;
-    syncPreviewLineBox();
-    const ratio = (previewCanvas.width || 1) / (previewCanvas.clientWidth || 1);
-    // 切线参考系是 .preview-scroller（position:relative），
-    // 切线百分比必须基于「canvas 在 scroller 中实际占据的宽度」，
-    // 而不是 canvas.clientWidth（两者通常相等，但 DPR 缩放后可能不同）。
-    // 用 canvas.getBoundingClientRect 拿真实 CSS 宽度最稳。
-    const rect = previewCanvas.getBoundingClientRect();
-    const canvasCssW = rect.width || 1;
-    // previewPageBox 是 canvas 逻辑像素坐标（width=900 体系）
-    const scaleToCss = canvasCssW / (previewCanvas.width || 1);
-    const pageLeftCss  = previewPageBox.left * scaleToCss;
-    const pageWidthCss = Math.max(1, (previewPageBox.right - previewPageBox.left) * scaleToCss);
-    const xCss = pageLeftCss + pageWidthCss * (splitPos / 100);
-    const percent = (xCss / canvasCssW) * 100;
-    previewLine.style.left = percent + "%";
-    previewTag.style.left = percent + "%";
-    previewTag.textContent = "切线 " + splitPos + "%";
-  }
 
   function baseName(name) {
     const dot = name.lastIndexOf(".");
@@ -141,14 +91,6 @@
     report.hidden        = true;
     report.innerHTML     = "";
     if (printPlanBox) printPlanBox.hidden = true;
-    if (previewBox) previewBox.hidden = true;
-    if (previewPdfDoc) {
-      try { await previewPdfDoc.destroy(); } catch (_) {}
-      previewPdfDoc = null;
-    }
-    previewTotalPages = 0;
-    previewCurrentPage = 1;
-    if (previewThumbs) previewThumbs.innerHTML = "";
   }
 
   function reportItem(label, value) {
@@ -172,7 +114,6 @@
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
       sourceIsImage = file.type && file.type.indexOf("image/") === 0;
-      renderPreview();
 
       // 指纹：图片 = 文件名+大小；PDF 额外带页数，避免同名不同书误命中
       if (sourceIsImage) {
@@ -452,227 +393,6 @@
     splitPosInput.addEventListener("change", function () {
       setSplitPos(this.value);
     });
-  }
-
-  async function renderPreview() {
-    if (!previewBox || !previewCanvas || !sourceBytes) return;
-    previewCurrentPage = 1;
-    previewTotalPages = sourceIsImage ? 1 : 0;
-
-    if (previewPdfDoc) {
-      try { await previewPdfDoc.destroy(); } catch (_) {}
-      previewPdfDoc = null;
-    }
-
-    const ctx = previewCanvas.getContext("2d");
-    const cw = previewCanvas.width;
-    const ch = previewCanvas.height;
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#f4f7fb";
-    ctx.fillRect(0, 0, cw, ch);
-
-    try {
-      if (sourceIsImage) {
-        const blob = new Blob([sourceBytes], { type: sourceBytes[0] === 0xFF ? "image/jpeg" : "image/png" });
-        const url = URL.createObjectURL(blob);
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = reject;
-          img.src = url;
-        });
-        const scale = Math.min(cw / img.width, ch / img.height, 1);
-        const dw = Math.floor(img.width * scale);
-        const dh = Math.floor(img.height * scale);
-        const dx = Math.floor((cw - dw) / 2);
-        const dy = Math.floor((ch - dh) / 2);
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
-        ctx.drawImage(img, dx, dy, dw, dh);
-        URL.revokeObjectURL(url);
-        setPreviewPageBox(dx, dx + dw);
-      } else {
-        // 拷贝一份字节给 pdf.js：pdf.js 可能 transfer 底层 ArrayBuffer，
-        // 之后 pdf-lib 再用 sourceBytes 会报 "detached ArrayBuffer"
-        const task = pdfjsLib.getDocument({ data: sourceBytes.slice(0), disableWorker: true });
-        const doc = await task;
-        const pdfDoc = doc.getPage ? doc : (doc._capability ? await doc._capability.promise : doc);
-        previewPdfDoc = pdfDoc;
-        previewTotalPages = 0;
-        await renderPreviewPage(previewCurrentPage);
-      }
-
-      updatePreviewPager();
-      await buildPreviewThumbs();
-      previewBox.hidden = false;
-      updatePreviewLine();
-      setStatus("已生成预览，可拖动查看任意页并调整切线", "ok");
-    } catch (err) {
-      console.warn(err);
-      previewBox.hidden = true;
-    }
-  }
-
-  async function renderPreviewPage(pageNo) {
-    if (!previewPdfDoc || !previewCanvas) return;
-    const pdfDoc = await resolvePdfDoc();
-    if (!previewTotalPages) {
-      try {
-        await resolvePdfPage(1);
-        previewTotalPages = pdfDoc.numPages || 1;
-      } catch (_) {
-        previewTotalPages = 1;
-      }
-    }
-    pageNo = Math.max(1, Math.min(previewTotalPages, pageNo));
-    previewCurrentPage = pageNo;
-
-    let page;
-    try {
-      page = await resolvePdfPage(pageNo);
-    } catch (err) {
-      console.warn("preview: getPage failed, fallback to placeholder", err && err.message);
-      page = null;
-    }
-
-    // 渲染失败时至少显示一个占位框，让用户知道当前在哪一页
-    function drawPlaceholder() {
-      ctx.fillStyle = "#f7f9fc";
-      ctx.fillRect(dx, dy, dw, dh);
-      ctx.strokeStyle = "#c9d4e0";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(dx + 0.5, dy + 0.5, dw - 1, dh - 1);
-      ctx.fillStyle = "#52606d";
-      ctx.font = "13px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
-      ctx.fillText("第 " + pageNo + " 页  渲染失败，请翻页重试", dx + 12, dy + 24);
-    }
-
-    const ctx = previewCanvas.getContext("2d");
-    const cw = previewCanvas.width;
-    const ch = previewCanvas.height;
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = "#f4f7fb";
-    ctx.fillRect(0, 0, cw, ch);
-    let dw, dh, dx, dy, scale;
-    if (page) {
-      const baseViewport = page.getViewport({ scale: 1 });
-      scale = Math.min(cw / baseViewport.width, ch / baseViewport.height, 1.5);
-      const viewport = page.getViewport({ scale });
-      dw = Math.floor(viewport.width);
-      dh = Math.floor(viewport.height);
-    } else {
-      // 占位框：按画布 85% 居中
-      dw = Math.floor(cw * 0.85);
-      dh = Math.floor(ch * 0.85);
-      scale = 1;
-    }
-    dx = Math.floor((cw - dw) / 2);
-    dy = Math.floor((ch - dh) / 2);
-
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
-    // 把切线高度同步到画布渲染后的 CSS 高度，避免切线溢出/不满
-    syncPreviewLineBox();
-    if (page) {
-      try {
-        const renderTask = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) });
-        renderTask.onGarbageCollecting = function () {};
-        await renderTask.promise;
-      } catch (err) {
-        console.warn("preview render failed, fallback to placeholder", err && err.message);
-        drawPlaceholder();
-      }
-    } else {
-      drawPlaceholder();
-    }
-
-    setPreviewPageBox(dx, dx + dw);
-    updatePreviewLine();
-    updatePreviewPager();
-  }
-
-  // pdf.js getDocument 在不同版本/环境可能返回 doc 或带 _capability 的包装，统一拆包
-  async function resolvePdfDoc() {
-    if (!previewPdfDoc) return null;
-    if (previewPdfDoc.getPage) {
-      return previewPdfDoc;
-    }
-    if (previewPdfDoc._capability) {
-      const d = await previewPdfDoc._capability.promise;
-      previewPdfDoc = d;
-      return d;
-    }
-    return previewPdfDoc;
-  }
-
-  async function resolvePdfPage(n) {
-    const d = await resolvePdfDoc();
-    if (!d) throw new Error("preview pdf not ready");
-    return d.getPage(n);
-  }
-
-  function updatePreviewPager() {
-    if (!previewPageNo || !previewPageInput || !prevPageBtn || !nextPageBtn) return;
-    previewPageNo.textContent = "第 " + previewCurrentPage + " 页" + (previewTotalPages ? " / " + previewTotalPages : "");
-    previewPageInput.max = String(previewTotalPages || 1);
-    prevPageBtn.disabled = previewCurrentPage <= 1;
-    nextPageBtn.disabled = previewTotalPages ? previewCurrentPage >= previewTotalPages : true;
-  }
-
-  async function buildPreviewThumbs() {
-    if (!previewThumbs || !previewTotalPages) return;
-    previewThumbs.innerHTML = "";
-
-    // 用编号按钮代替像素缩略图：56 页文档也能秒开，且不用逐页渲染
-    const limit = Math.min(previewTotalPages, 12);
-    const frag = document.createDocumentFragment();
-    for (let i = 1; i <= limit; i++) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "preview-thumb" + (i === previewCurrentPage ? " active" : "");
-      btn.setAttribute("data-page", String(i));
-      btn.setAttribute("aria-label", "第 " + i + " 页");
-      const no = document.createElement("span");
-      no.className = "thumb-no";
-      no.textContent = String(i);
-      btn.append(no);
-      frag.append(btn);
-    }
-    previewThumbs.append(frag);
-  }
-
-  wirePreviewControls();
-
-  function wirePreviewControls() {
-    // 窗口尺寸变化时同步切线位置
-    if (previewCanvas && typeof ResizeObserver !== "undefined") {
-      new ResizeObserver(() => { updatePreviewLine(); }).observe(previewCanvas);
-    }
-    window.addEventListener("resize", () => { updatePreviewLine(); });
-    if (prevPageBtn) prevPageBtn.addEventListener("click", () => {
-      if (previewCurrentPage > 1) renderPreviewPage(previewCurrentPage - 1).catch(function (e) { console.warn(e); });
-    });
-    if (nextPageBtn) nextPageBtn.addEventListener("click", () => {
-      if (previewCurrentPage < (previewTotalPages || 1)) renderPreviewPage(previewCurrentPage + 1).catch(function (e) { console.warn(e); });
-    });
-    if (previewPageInput) {
-      previewPageInput.addEventListener("change", () => {
-        const v = Number(previewPageInput.value);
-        if (Number.isFinite(v) && previewTotalPages) {
-          const target = Math.max(1, Math.min(previewTotalPages, Math.floor(v)));
-          previewPageInput.value = String(target);
-          renderPreviewPage(target).catch(function (e) { console.warn(e); });
-        }
-      });
-    }
-    if (previewThumbs) {
-      previewThumbs.addEventListener("click", (e) => {
-        const btn = e.target.closest(".preview-thumb");
-        if (!btn) return;
-        const idx = Number(btn.getAttribute("data-page"));
-        if (Number.isFinite(idx)) renderPreviewPage(idx).catch(function (err) { console.warn(err); });
-      });
-    }
   }
 
   if (cutMemBtn) {

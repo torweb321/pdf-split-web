@@ -243,6 +243,67 @@
     color: var(--ink);
     font-variant-numeric: tabular-nums;
   }
+  .split-control .ghost {
+    font-size: 12px;
+    padding: 3px 10px;
+  }
+  .ranges-box {
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .ranges-box label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .ranges-box textarea {
+    width: 100%;
+    min-height: 54px;
+    resize: vertical;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--ink);
+    background: #fbfdff;
+  }
+  .ranges-box .hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .print-plan {
+    background: #fbfdff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .print-plan strong {
+    color: var(--ink);
+  }
+  .print-plan table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0;
+    font-size: 12.5px;
+  }
+  .print-plan th, .print-plan td {
+    border: 1px solid var(--line);
+    padding: 5px 8px;
+    text-align: left;
+  }
+  .print-plan th {
+    background: #f4f7fb;
+  }
+  .print-plan .hint {
+    margin: 8px 0 0;
+    font-size: 12px;
+  }
   @media (max-width: 760px) {
     .split-control {
       flex-wrap: wrap;
@@ -279,6 +340,13 @@
           <label for="splitPos">分割位置</label>
           <input id="splitPos" type="range" min="40" max="60" step="1" value="50" aria-label="分割位置">
           <output id="splitPosValue" for="splitPos">50%</output>
+          <button class="ghost" id="clearCutMem" type="button">清除记忆</button>
+        </div>
+
+        <div class="ranges-box">
+          <label for="ranges">页段设置（可选）</label>
+          <textarea id="ranges" placeholder="每行一段，例如：&#10;1-20&#10;21-40&#10;51-56"></textarea>
+          <p class="hint">整本书处理时，按单元/测评分段输出多个 PDF 并打包成 ZIP；留空 = 整本一个文件。</p>
         </div>
 
         <div class="actions">
@@ -302,6 +370,12 @@
           <button class="ghost" id="downloadAgain" type="button">下载</button>
         </div>
 
+        <div class="print-plan" id="printPlan" hidden>
+          <strong>双面打印顺序表</strong>
+          <div id="printPlanBody"></div>
+          <button class="ghost" id="printPlanCopy" type="button" style="margin-top:8px">复制打印清单</button>
+        </div>
+
         <ol class="list" id="report" hidden></ol>
       </section>
     </div>
@@ -311,7 +385,8 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261223a"></script>
-  <script src="./app.js?v=20261223a"></script>
+  <script src="./pdf-lib.min.js?v=20261223b"></script>
+  <script src="./jszip.min.js?v=20261223b"></script>
+  <script src="./app.js?v=20261223b"></script>
 </body>
 </html>

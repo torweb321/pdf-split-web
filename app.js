@@ -19,6 +19,11 @@
   const report     = $("#report");
   const splitPosInput = $("#splitPos");
   const splitPosValue = $("#splitPosValue");
+  const rangesInput   = $("#ranges");
+  const cutMemBtn     = $("#clearCutMem");
+  const printPlanBox  = $("#printPlan");
+  const printPlanBody = $("#printPlanBody");
+  const printPlanCopy = $("#printPlanCopy");
 
   let sourceBytes = null;
   let sourceName  = "document.pdf";
@@ -26,6 +31,9 @@
   let resultName  = "split.pdf";
   let sourceIsImage = false;
   let splitPos = 50;
+  let sourceFingerprint = "";
+  let resultIsZip = false;
+  const CUT_MEM_KEY = "pdf-split-cut-positions";
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -33,11 +41,25 @@
     if (kind && kind !== "default") statusEl.classList.add(kind);
   }
 
-  function setSplitPos(value) {
+  // 切线记忆：按 文件名+大小(+页数) 指纹存 localStorage，同文件下次自动回填
+  function cutMemMap() {
+    try { return JSON.parse(localStorage.getItem(CUT_MEM_KEY)) || {}; }
+    catch (_) { return {}; }
+  }
+
+  function rememberCut() {
+    if (!sourceFingerprint) return;
+    const map = cutMemMap();
+    map[sourceFingerprint] = splitPos;
+    try { localStorage.setItem(CUT_MEM_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+
+  function setSplitPos(value, persist = true) {
     const num = Number(value);
     splitPos = Number.isFinite(num) ? Math.min(60, Math.max(40, num)) : 50;
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
+    if (persist) rememberCut();
   }
 
   function baseName(name) {
@@ -56,7 +78,8 @@
     resultBytes = null;
     resultName  = "split.pdf";
     sourceIsImage = false;
-    setSplitPos(50);
+    sourceFingerprint = "";
+    setSplitPos(50, false);
     fileInput.value = "";
     fileline.hidden = true;
     filename.textContent = "";
@@ -66,6 +89,7 @@
     summaryBox.hidden    = true;
     report.hidden        = true;
     report.innerHTML     = "";
+    if (printPlanBox) printPlanBox.hidden = true;
   }
 
   function reportItem(label, value) {
@@ -89,11 +113,44 @@
       sourceBytes = new Uint8Array(await file.arrayBuffer());
       splitBtn.disabled = false;
       sourceIsImage = file.type && file.type.indexOf("image/") === 0;
-      setStatus(sourceIsImage ? "图片已就绪，点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
+
+      // 指纹：图片 = 文件名+大小；PDF 额外带页数，避免同名不同书误命中
+      if (sourceIsImage) {
+        sourceFingerprint = "img|" + file.name + "|" + file.size;
+      } else {
+        const doc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
+        sourceFingerprint = "pdf|" + file.name + "|" + file.size + "|" + doc.getPageCount();
+      }
+      const stored = cutMemMap()[sourceFingerprint];
+      if (Number.isFinite(stored)) {
+        setSplitPos(stored, false);
+        setStatus("已套用记忆的切线 " + stored + "%，点击「开始拆分」", "ok");
+      } else {
+        setStatus(sourceIsImage ? "图片已就绪，点击「开始拆分」" : "文件已就绪，点击「开始拆分」", "ok");
+      }
     } catch (err) {
       console.error(err);
       setStatus("读取文件失败，请换一个 PDF 再试", "warn");
     }
+  }
+
+  // 解析页段输入：每行「起始-结束」或「单页」，1 基；空 = 全书
+  function parseRanges(total) {
+    if (!rangesInput) return [[1, total]];
+    const lines = rangesInput.value.split("\n").map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return [[1, total]];
+    const out = [];
+    for (const line of lines) {
+      const m = line.match(/^(\d+)\s*[-~]\s*(\d+)$|^(\d+)$/);
+      let a, b;
+      if (m[1]) { a = Number(m[1]); b = Number(m[2]); }
+      else { a = b = Number(m[3]); }
+      if (!a || !b || a < 1) { setStatus("页段设置有误：" + line + "（应为 1-20 或 5）", "warn"); return null; }
+      if (b < a) { const t = a; a = b; b = t; }
+      if (b > total) { setStatus("页段超出页数：" + line + "（共 " + total + " 页）", "warn"); return null; }
+      out.push([a, b]);
+    }
+    return out;
   }
 
   async function splitPdf() {
@@ -114,37 +171,62 @@
       }
 
       const srcDoc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
-      const outDoc = await PDFDocument.create();
-      const pageCount = srcDoc.getPageCount();
+      const total = srcDoc.getPageCount();
+      const ranges = parseRanges(total);
+      if (!ranges) { splitBtn.disabled = false; return; }
 
-      // 固定规则：不判断横竖，每一页一律左右裁切。
-      // 左半先输出，右半后输出；分割位置由 splitPos（40%~60%）决定，默认 50%。
-      for (let i = 0; i < pageCount; i++) {
-        const srcPage = srcDoc.getPage(i);
-        const w = srcPage.getSize().width;
-        const h = srcPage.getSize().height;
+      const singleRange = ranges.length === 1 && ranges[0][0] === 1 && ranges[0][1] === total;
+      const segDocs = [];
 
-        const cutX = w * splitPos / 100;
-        const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
+      // 固定规则：不判断横竖，每一页一律左右裁切；左半先输出，右半后输出。
+      for (const [a, b] of ranges) {
+        const outDoc = await PDFDocument.create();
+        for (let i = a - 1; i <= b - 1; i++) {
+          const w = srcDoc.getPage(i).getSize().width;
+          const h = srcDoc.getPage(i).getSize().height;
+          const cutX = w * splitPos / 100;
+          const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
 
-        const leftPage = outDoc.addPage([cutX, h]);
-        leftPage.drawPage(embedded);
-        const leftIdx = outDoc.getPageCount() - 1;
+          const leftIdx = outDoc.getPageCount();
+          outDoc.addPage([cutX, h]).drawPage(embedded);
 
-        const rightPage = outDoc.addPage([w - cutX, h]);
-        rightPage.drawPage(embedded, { x: -cutX, y: 0 });
-        const rightIdx = outDoc.getPageCount() - 1;
+          outDoc.addPage([w - cutX, h]).drawPage(embedded, { x: -cutX, y: 0 });
+          const rightIdx = outDoc.getPageCount() - 1;
 
-        reportItem("原第 " + (i + 1) + " 页",
-          "→ 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
+          reportItem("原第 " + (i + 1) + " 页",
+            "→ 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
+        }
+
+        const segName = withSuffix(sourceName, singleRange ? "左右拆分" : "第" + a + "-" + b + "页_左右拆分");
+        const segBytes = await outDoc.save();
+        segDocs.push({ name: segName, bytes: segBytes, pages: outDoc.getPageCount() });
+
+        if (ranges.length > 1) {
+          setStatus("已拆完第 " + a + "-" + b + " 段（共 " + ranges.length + " 段），继续…");
+        }
       }
 
-      resultBytes = await outDoc.save();
-      resultName  = withSuffix(sourceName, "左右拆分");
+      if (ranges.length === 1) {
+        resultBytes = segDocs[0].bytes;
+        resultName  = segDocs[0].name;
+        resultIsZip = false;
+        summaryTxt.textContent =
+          total + " 页输入 → " + segDocs[0].pages + " 页输出 · 每页一律左右拆分（" + splitPos + "%）";
+        showPrintPlan(segDocs[0].pages);
+      } else {
+        const zip = new globalThis.JSZip();
+        for (const seg of segDocs) zip.file(seg.name, seg.bytes);
+        const blob = await zip.generateAsync({ type: "blob" });
+        // Node 测试环境没有 Blob，回退为 Uint8Array
+        resultBytes = (typeof Blob !== "undefined") ? blob : new Uint8Array(await blob.arrayBuffer());
+        resultName  = baseName(sourceName) + "_左右拆分_共" + ranges.length + "段.zip";
+        resultIsZip = true;
+        summaryTxt.textContent =
+          total + " 页输入 → " + ranges.length + " 段 / " + segDocs.reduce((n, s) => n + s.pages, 0) +
+          " 页输出（" + splitPos + "%），已打包 ZIP";
+        showPrintPlan(null);
+      }
 
-      summaryTxt.textContent =
-        pageCount + " 页输入 → " + outDoc.getPageCount() + " 页输出 · " +
-        "每页一律左右拆分";
       summaryBox.hidden = false;
       report.hidden = report.children.length === 0;
       downloadBtn.disabled = false;
@@ -156,6 +238,68 @@
     } finally {
       splitBtn.disabled = false;
     }
+  }
+
+  // 功能 3：双面打印顺序表。输出 N 张：奇数张 = 正面（左半），偶数张 = 反面（右半）
+  function showPrintPlan(totalPages) {
+    if (!printPlanBox || !totalPages) {
+      if (printPlanBox) printPlanBox.hidden = true;
+      return;
+    }
+    const half = Math.ceil(totalPages / 2);
+    const fronts = [];
+    const backs  = [];
+    for (let i = 1; i <= totalPages; i++) {
+      if (i % 2 === 1) fronts.push(i);
+      else backs.push(i);
+    }
+    printPlanBody.innerHTML = "";
+    const p = document.createElement("p");
+    p.textContent = "共 " + totalPages + " 张（" + half + " 张纸）：奇数张是左半（正面），偶数张是右半（反面）。";
+    printPlanBody.append(p);
+
+    const table = document.createElement("table");
+    const thead = document.createElement("tr");
+    thead.innerHTML = "<th>正面（左半）</th><th>反面（右半）</th>";
+    const head = document.createElement("thead");
+    head.append(thead);
+    const tbody = document.createElement("tbody");
+    for (let i = 0; i < half; i++) {
+      const tr = document.createElement("tr");
+      const td1 = document.createElement("td");
+      td1.textContent = "第 " + (i + 1) + " 张：第 " + fronts[i] + " 页";
+      const td2 = document.createElement("td");
+      td2.textContent = "第 " + (i + 1) + " 张：第 " + backs[i] + " 页";
+      tr.append(td1, td2);
+      tbody.append(tr);
+    }
+    table.append(head, tbody);
+    printPlanBody.append(table);
+
+    const tip = document.createElement("p");
+    tip.className = "hint";
+    tip.textContent = "双面打印机：直接按 1→" + totalPages + " 顺序打印，选长边翻转。单面打印机：先打印全部反面（" +
+      backs.length + " 张），翻面后对齐再打印正面。";
+    printPlanBody.append(tip);
+
+    printPlanBox.hidden = false;
+    printPlanCopy.onclick = async () => {
+      const lines = ["双面打印顺序表（" + half + " 张纸）", ""];
+      for (let i = 0; i < half; i++) {
+        lines.push("第 " + (i + 1) + " 张：正面 第 " + fronts[i] + " 页（左半） / 反面 第 " + backs[i] + " 页（右半）");
+      }
+      lines.push("");
+      lines.push("双面打印机：1→" + totalPages + " 顺序，长边翻转。");
+      lines.push("单面打印机：先打反面（" + backs.join("、") + "），翻面后打正面（" + fronts.join("、") + "）。");
+      const text = lines.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        printPlanCopy.textContent = "已复制";
+        setTimeout(() => { printPlanCopy.textContent = "复制打印清单"; }, 1500);
+      } catch (_) {
+        prompt("复制下面这段：", text);
+      }
+    };
   }
 
   // Handle a single image (photo scan of an exam sheet).
@@ -223,9 +367,20 @@
     });
   }
 
+  if (cutMemBtn) {
+    cutMemBtn.addEventListener("click", () => {
+      try { localStorage.removeItem(CUT_MEM_KEY); } catch (_) {}
+      setSplitPos(50, false);
+      setStatus("已清除切线记忆，恢复默认 50%", "ok");
+    });
+  }
+
   function downloadResult() {
     if (!resultBytes) return;
-    const blob = new Blob([resultBytes], { type: "application/pdf" });
+    const isBlob = (typeof Blob !== "undefined" && resultBytes instanceof Blob);
+    const blob = isBlob
+      ? resultBytes
+      : new Blob([resultBytes], { type: resultIsZip ? "application/zip" : "application/pdf" });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement("a");
     a.href     = url;
@@ -275,4 +430,5 @@
   });
 
   resetState();
+
 })();

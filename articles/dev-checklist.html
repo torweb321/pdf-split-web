@@ -1,0 +1,131 @@
+ <!doctype html>
+ <html lang="zh-CN">
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>PDF 拆分工具 · 3 个功能开发清单</title>
+ <style>
+   body { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #f4f7fb; color: #1f2933; margin: 0; }
+   main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+   h1 { font-size: 26px; margin: 0 0 8px; }
+   .meta { color: #52606d; font-size: 14px; margin-bottom: 24px; }
+   .card { background: #fff; border: 1px solid #d9e2ec; border-radius: 10px; padding: 22px 24px; margin-bottom: 20px; }
+   .card h2 { font-size: 19px; margin: 0 0 4px; }
+   .prio { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; margin-bottom: 12px; }
+   .p1 { background: #e6f4ea; color: #067647; }
+   .p2 { background: #fff3e0; color: #8a3b00; }
+   .p3 { background: #e8f0fe; color: #0f46b8; }
+   .card h3 { font-size: 15px; margin: 18px 0 8px; color: #1f2933; }
+   .card p, .card li { font-size: 14px; line-height: 1.75; }
+   .card ul, .card ol { margin: 0; padding-left: 20px; }
+   .card li { margin: 4px 0; }
+   code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; background: #f0f4f8; border: 1px solid #e1e8f0; border-radius: 4px; padding: 1px 5px; }
+   table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0; }
+   th, td { border: 1px solid #d9e2ec; padding: 8px 10px; text-align: left; vertical-align: top; }
+   th { background: #f8fafc; font-weight: 600; }
+   .tip { background: #f8fafc; border-left: 3px solid #155eef; padding: 10px 14px; font-size: 13.5px; color: #3e4c59; border-radius: 0 8px 8px 0; }
+   .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 24px; }
+   .summary .s { background: #fff; border: 1px solid #d9e2ec; border-radius: 10px; padding: 14px 16px; }
+   .summary .s b { display: block; font-size: 14px; margin-bottom: 4px; }
+   .summary .s span { font-size: 13px; color: #52606d; }
+   @media (max-width: 640px) { .summary { grid-template-columns: 1fr; } }
+   @media print {
+     body { background: #fff; }
+     .card { border: none; box-shadow: none; }
+     main { padding: 0; }
+   }
+ </style>
+ </head>
+ <body>
+ <main>
+   <h1>PDF 拆分工具 · 3 个功能开发清单</h1>
+   <p class="meta">项目：pdf-split-web（GitHub Pages） · 基于当前规则「每页一律左右拆 + 可调切线（40%~60%）」 · 全部纯前端，无后端</p>
+ 
+   <div class="card">
+     <span class="prio p1">优先级 P1 · 建议第一个做 · 约 1 天</span>
+     <h2>功能 1：整本书按页段打包输出</h2>
+     <h3>目标</h3>
+     <p>一次处理整本教辅（如 100+ 页），用户指定页段（如「第 1-20 页」「第 21-40 页」），每个页段生成一个独立 PDF，最终一键下载 ZIP。</p>
+     <h3>用户价值</h3>
+     <ul>
+       <li>家长不必整本打印，可按单元/测评分段打印</li>
+       <li>输出文件名带页段，打印时不会混页</li>
+     </ul>
+     <h3>开发要点</h3>
+     <ol>
+       <li>新增 UI：「页段设置」区，支持多行输入 <code>起始-结束</code>，默认一行 = 全书</li>
+       <li>拆分逻辑改为按页段循环：每段独立调用现有 embedPdf + drawPage 左右拆（复用现有代码，不重复造轮子）</li>
+       <li>ZIP 打包引入 <code>JSZip</code>（UMD，约 100KB，放 <code>jszip.min.js</code>），每段 PDF 命名「原文件名_第X-Y页_左右拆分.pdf」</li>
+       <li>段数多时分段显示进度（当前第几段 / 共几段）</li>
+       <li>单段时保持现有行为：直接下载单个 PDF，不打 ZIP（避免体验退化）</li>
+     </ol>
+     <h3>验收标准</h3>
+     <ul>
+       <li>100 页 PDF 分 3 段 → ZIP 内 3 个 PDF，页数各为段长 × 2</li>
+       <li>页段输入越界（如第 101 页）给出提示，不崩溃</li>
+       <li>单段 / 全书模式与现状一致，可回归</li>
+     </ul>
+     <div class="tip">改动集中在 <code>app.js</code> 的 <code>splitPdf()</code>：把「全书循环」拆成「按段循环 + 段内页循环」，新增 <code>buildZip()</code>。index.html 加输入区。</div>
+   </div>
+ 
+   <div class="card">
+     <span class="prio p2">优先级 P2 · 半天~1 天</span>
+     <h2>功能 2：切线位置记忆（同文件自动回填）</h2>
+     <h3>目标</h3>
+     <p>同一本书同一套版式，用户调过一次 49% / 52% 后，下次处理同文件自动套用上次的切线位置，不用重调。</p>
+     <h3>用户价值</h3>
+     <ul>
+       <li>整本书分批处理时（配功能 1）只需调一次切线</li>
+       <li>切错位置后重跑，无需再找正确值</li>
+     </ul>
+     <h3>开发要点</h3>
+     <ol>
+       <li>指纹 = <code>文件名 + 文件大小 + 页数</code>（PDF）或 <code>文件名 + 文件大小 + 像素宽高</code>（图片），存 <code>localStorage</code>：键 <code>pdf-split-cut-positions</code>，值 <code>{ [指纹]: 49 }</code></li>
+       <li>文件加载成功后查指纹：命中则 <code>setSplitPos(存的值)</code>，状态栏提示「已套用上次 49% 切线」</li>
+       <li>用户手动改动滑杆即更新存储值</li>
+       <li>提供「清除记忆」小按钮（在分割位置滑杆旁）</li>
+       <li>纯本地存储，不上传任何数据，符合现有隐私定位</li>
+     </ol>
+     <h3>验收标准</h3>
+     <ul>
+       <li>同一 PDF 调 48% → 关掉页面重开 → 滑杆自动回到 48% 且有提示</li>
+       <li>不同文件互不影响</li>
+       <li>清除记忆后恢复默认 50%</li>
+     </ul>
+     <div class="tip">改动很小：<code>handleFile()</code> 末尾 + <code>setSplitPos()</code> 内加存储逻辑，共约 30 行。建议和功能 1 一起做，体验最顺。</div>
+   </div>
+ 
+   <div class="card">
+     <span class="prio p3">优先级 P3 · 半天</span>
+     <h2>功能 3：双面打印顺序表</h2>
+     <h3>目标</h3>
+     <p>拆分完成后，输出一张「哪张放正面、哪张放反面、实际打印顺序」的清单，帮家长完成最后一步打印。</p>
+     <h3>用户价值</h3>
+     <ul>
+       <li>双面打印时避免页序颠倒（最经典的翻车点）</li>
+       <li>清单可直接打印或手机截图对照</li>
+     </ul>
+     <h3>开发要点</h3>
+     <ol>
+       <li>拆分完成后计算顺序表：正面 = 第 1、3、5… 张，反面 = 第 2、4、6… 张（左右对开后，左半在右页、右半在左页的物理对应关系）</li>
+       <li>输出为页面底部一个可折叠区块：两列表格（正面 / 反面，各列页号）</li>
+       <li>附一句固定提示：「A4 纸短边进纸、双面长边翻转」</li>
+       <li>加「复制清单」按钮，复制成纯文本（方便粘进打印店聊天窗口）</li>
+       <li>区块自带打印样式（<code>@media print</code> 只打印该表格）</li>
+     </ol>
+     <h3>验收标准</h3>
+     <ul>
+       <li>56 页输入 → 112 张输出：正面 56 张、反面 56 张，页号连续无重复</li>
+       <li>复制出的文本可直接发给打印店看懂</li>
+     </ul>
+     <div class="tip">纯展示层功能，不碰拆分逻辑，风险最低，适合收尾做。</div>
+   </div>
+ 
+   <div class="summary">
+     <div class="s"><b>开发顺序</b><span>功能 2（半天）→ 功能 1（1天）→ 功能 3（半天）。先做切线记忆，再做打包，最后加打印表。</span></div>
+     <div class="s"><b>总工作量</b><span>约 2.5~3 天，全部纯前端；新增依赖仅 JSZip（约 100KB）。</span></div>
+     <div class="s"><b>不做什么</b><span>不做 OCR、不做图片摆正、不做后端——保持「本地处理、不上传」的核心卖点。</span></div>
+   </div>
+ </main>
+ </body>
+ </html>

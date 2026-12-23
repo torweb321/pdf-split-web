@@ -82,9 +82,6 @@
     previewPageBox = { left, right };
   }
 
-  // 切线 DOM 定位：按「CSS 像素」对齐 canvas 渲染坐标。
-  // 之前直接拿 canvas 逻辑像素(900)当 CSS 宽度算百分比，
-  // 在高分屏/DPR 下 canvas.clientWidth 与渲染坐标系不一致，切线会偏移。
   function syncPreviewLineBox() {
     if (!previewLine || !previewCanvas) return;
     const canvasCssH = previewCanvas.clientHeight || 0;
@@ -99,9 +96,18 @@
     if (!previewLine || !previewTag || !previewBox || previewBox.hidden || !previewCanvas) return;
     syncPreviewLineBox();
     const ratio = (previewCanvas.width || 1) / (previewCanvas.clientWidth || 1);
-    const widthCss = Math.max(1, (previewPageBox.right - previewPageBox.left) / ratio);
-    const xCss = previewPageBox.left / ratio + widthCss * (splitPos / 100);
-    const percent = (xCss / Math.max(1, previewCanvas.clientWidth || 1)) * 100;
+    // 切线参考系是 .preview-scroller（position:relative），
+    // 切线百分比必须基于「canvas 在 scroller 中实际占据的宽度」，
+    // 而不是 canvas.clientWidth（两者通常相等，但 DPR 缩放后可能不同）。
+    // 用 canvas.getBoundingClientRect 拿真实 CSS 宽度最稳。
+    const rect = previewCanvas.getBoundingClientRect();
+    const canvasCssW = rect.width || 1;
+    // previewPageBox 是 canvas 逻辑像素坐标（width=900 体系）
+    const scaleToCss = canvasCssW / (previewCanvas.width || 1);
+    const pageLeftCss  = previewPageBox.left * scaleToCss;
+    const pageWidthCss = Math.max(1, (previewPageBox.right - previewPageBox.left) * scaleToCss);
+    const xCss = pageLeftCss + pageWidthCss * (splitPos / 100);
+    const percent = (xCss / canvasCssW) * 100;
     previewLine.style.left = percent + "%";
     previewTag.style.left = percent + "%";
     previewTag.textContent = "切线 " + splitPos + "%";

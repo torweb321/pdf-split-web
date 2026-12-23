@@ -231,7 +231,27 @@
         return;
       }
 
-      const srcDoc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
+      let srcDoc;
+      try {
+        srcDoc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
+      } catch (loadErr) {
+        // 更精确的错误提示：区分「文件不是 PDF」和「PDF 损坏/加密」
+        const msg = loadErr.message || String(loadErr);
+        if (msg.indexOf("No PDF header") !== -1 || msg.indexOf("Missing PDF header") !== -1) {
+          const head = sourceBytes ? Array.from(sourceBytes.slice(0, 8)).map(b => b.toString(16).padStart(2, "0")).join(" ") : "";
+          const looksEncrypted = sourceBytes && sourceBytes.length > 8 && sourceBytes[0] === 0x25 && sourceBytes[1] === 0x44 && sourceBytes[2] === 0x46 && sourceBytes[3] === 0x44;
+          setStatus(
+            "拆分失败：文件没有有效的 PDF 头。" +
+            "如果文件开头是 " + head + "，" +
+            (looksEncrypted ? "看起来是加密 PDF，请先解密再试。" : "文件可能已损坏或被截断，请重新导出。"),
+            "warn"
+          );
+        } else {
+          setStatus("拆分失败：" + msg + "。请确认文件是有效的 PDF", "warn");
+        }
+        splitBtn.disabled = false;
+        return;
+      }
       const total = srcDoc.getPageCount();
       const ranges = parseRanges(total);
       if (!ranges) { splitBtn.disabled = false; return; }

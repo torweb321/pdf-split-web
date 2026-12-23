@@ -3,6 +3,7 @@
 
 (function () {
   const { PDFDocument } = globalThis.PDFLib;
+  const pdfjsLib = globalThis.pdfjsLib;
 
   const $ = (sel) => document.querySelector(sel);
   const fileInput  = $("#file");
@@ -67,11 +68,20 @@
     if (persist) rememberCut();
   }
 
+  let previewPageBox = { left: 0, right: 0 };
+
+  function setPreviewPageBox(left, right) {
+    previewPageBox = { left, right };
+  }
+
   function updatePreviewLine() {
     if (!previewLine || !previewBox || previewBox.hidden) return;
-    previewLine.style.left = splitPos + "%";
+    const width = Math.max(1, previewPageBox.right - previewPageBox.left);
+    const x = previewPageBox.left + width * (splitPos / 100);
+    const percent = (x / (previewCanvas ? previewCanvas.clientWidth || 1 : 1)) * 100;
+    previewLine.style.left = percent + "%";
     if (previewTag) {
-      previewTag.style.left = splitPos + "%";
+      previewTag.style.left = percent + "%";
       previewTag.textContent = "切线 " + splitPos + "%";
     }
   }
@@ -411,54 +421,45 @@ async function renderPreview() {
         ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
         ctx.drawImage(img, dx, dy, dw, dh);
         URL.revokeObjectURL(url);
-        const cutX = (dx + dw) * splitPos / 100;
-        ctx.save();
-        ctx.strokeStyle = "#e11d2e";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cutX, dy);
-        ctx.lineTo(cutX, dy + dh);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(225, 29, 46, 0.08)";
-        ctx.fillRect(dx, dy, cutX - dx, dh);
-        ctx.restore();
+        setPreviewPageBox(dx, dx + dw);
       } else {
-        const doc = await PDFDocument.load(sourceBytes, { ignoreErrors: true });
-        const page = doc.getPage(0);
-        const w = page.getSize().width;
-        const h = page.getSize().height;
-        const scale = Math.min(cw / w, ch / h, 1);
-        const dw = Math.floor(w * scale);
-        const dh = Math.floor(h * scale);
+        // 用 pdf.js 渲染首页真实内容（Node 测试环境走 _capability 解包）
+        const task = pdfjsLib.getDocument({ data: sourceBytes, disableWorker: true });
+        const doc = await task;
+        const pdfDoc = doc.getPage ? doc : (doc._capability ? await doc._capability.promise : doc);
+        const page = await pdfDoc.getPage(1);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(cw / baseViewport.width, ch / baseViewport.height, 1.5);
+        const viewport = page.getViewport({ scale });
+        const dw = Math.floor(viewport.width);
+        const dh = Math.floor(viewport.height);
         const dx = Math.floor((cw - dw) / 2);
         const dy = Math.floor((ch - dh) / 2);
         ctx.fillStyle = "#fff";
         ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
 
-        // 占位图：把首页尺寸信息画成灰底框，切线仍可实时联动；
-        // 用户拖滑杆时红色切线随动，足够判断 40%~60% 是否切到关键内容。
-        ctx.fillStyle = "#f7f9fc";
-        ctx.fillRect(dx, dy, dw, dh);
-        ctx.strokeStyle = "#c9d4e0";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(dx + 0.5, dy + 0.5, dw - 1, dh - 1);
+        const renderCtx = previewCanvas.getContext("2d");
+        renderCtx.save();
+        renderCtx.translate(dx, dy);
+        const renderTask = page.render({ canvasContext: renderCtx, viewport });
+        renderTask.onGarbageCollecting = function () {};
+        await renderTask.promise.catch(function (err) {
+          // pdf.js 在 Node/测试环境可能缺部分 canvas API，预览失败时回退占位
+          console.warn("preview render failed, fallback to placeholder", err && err.message);
+          renderCtx.fillStyle = "#f7f9fc";
+          renderCtx.fillRect(0, 0, dw, dh);
+          renderCtx.strokeStyle = "#c9d4e0";
+          renderCtx.lineWidth = 1;
+          renderCtx.strokeRect(0.5, 0.5, dw - 1, dh - 1);
+          renderCtx.fillStyle = "#52606d";
+          renderCtx.font = "13px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
+          renderCtx.fillText("第 1 页  " + Math.round(viewport.width) + " × " + Math.round(viewport.height) + " pt", 12, 24);
+        });
+        renderCtx.restore();
 
-        ctx.fillStyle = "#52606d";
-        ctx.font = "13px -apple-system, 'Segoe UI', 'PingFang SC', sans-serif";
-        const label = "第 1 页  " + Math.round(w) + " × " + Math.round(h) + " pt";
-        ctx.fillText(label, dx + 12, dy + 24);
-
-        const cutX = dx + dw * splitPos / 100;
-        ctx.save();
-        ctx.strokeStyle = "#e11d2e";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cutX, dy);
-        ctx.lineTo(cutX, dy + dh);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(225, 29, 46, 0.08)";
-        ctx.fillRect(dx, dy, cutX - dx, dh);
-        ctx.restore();
+        setPreviewPageBox(dx, dx + dw);
+        if (pdfDoc.destroy) await pdfDoc.destroy();
+        else if (doc.destroy) await doc.destroy();
       }
       previewBox.hidden = false;
       updatePreviewLine();

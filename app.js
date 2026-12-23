@@ -486,7 +486,9 @@
         URL.revokeObjectURL(url);
         setPreviewPageBox(dx, dx + dw);
       } else {
-        const task = pdfjsLib.getDocument({ data: sourceBytes, disableWorker: true });
+        // 拷贝一份字节给 pdf.js：pdf.js 可能 transfer 底层 ArrayBuffer，
+        // 之后 pdf-lib 再用 sourceBytes 会报 "detached ArrayBuffer"
+        const task = pdfjsLib.getDocument({ data: sourceBytes.slice(0), disableWorker: true });
         const doc = await task;
         const pdfDoc = doc.getPage ? doc : (doc._capability ? await doc._capability.promise : doc);
         previewPdfDoc = pdfDoc;
@@ -563,6 +565,8 @@
 
     ctx.fillStyle = "#fff";
     ctx.fillRect(dx - 4, dy - 4, dw + 8, dh + 8);
+    // 把切线高度同步到画布渲染后的 CSS 高度，避免切线溢出/不满
+    syncPreviewLineBox();
     if (page) {
       try {
         const renderTask = page.render({ canvasContext: ctx, viewport: page.getViewport({ scale }) });

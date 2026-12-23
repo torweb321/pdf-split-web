@@ -117,32 +117,26 @@
       const outDoc = await PDFDocument.create();
       const pageCount = srcDoc.getPageCount();
 
+      // 固定规则：不判断横竖，每一页一律左右裁切。
+      // 左半先输出，右半后输出；分割位置由 splitPos（40%~60%）决定，默认 50%。
       for (let i = 0; i < pageCount; i++) {
         const srcPage = srcDoc.getPage(i);
-        const size = srcPage.getSize();
-        const w = size.width;
-        const h = size.height;
+        const w = srcPage.getSize().width;
+        const h = srcPage.getSize().height;
 
-        // 固定规则：纵向页左右裁切，先输出左半页，再输出右半页；横向页保持原样。
         const cutX = w * splitPos / 100;
         const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
 
-        if (h > w) {
-          const leftPage = outDoc.addPage([cutX, h]);
-          leftPage.drawPage(embedded);
-          const leftIdx = outDoc.getPageCount() - 1;
+        const leftPage = outDoc.addPage([cutX, h]);
+        leftPage.drawPage(embedded);
+        const leftIdx = outDoc.getPageCount() - 1;
 
-          const rightPage = outDoc.addPage([w - cutX, h]);
-          rightPage.drawPage(embedded, { x: -cutX, y: 0 });
-          const rightIdx = outDoc.getPageCount() - 1;
+        const rightPage = outDoc.addPage([w - cutX, h]);
+        rightPage.drawPage(embedded, { x: -cutX, y: 0 });
+        const rightIdx = outDoc.getPageCount() - 1;
 
-          reportItem("原第 " + (i + 1) + " 页",
-            "纵向 → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
-        } else {
-          const page = outDoc.addPage([w, h]);
-          page.drawPage(embedded);
-          reportItem("原第 " + (i + 1) + " 页", "横向 → 保持第 " + outDoc.getPageCount() + " 页");
-        }
+        reportItem("原第 " + (i + 1) + " 页",
+          "→ 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) + " 页（" + splitPos + "%）");
       }
 
       resultBytes = await outDoc.save();
@@ -150,7 +144,7 @@
 
       summaryTxt.textContent =
         pageCount + " 页输入 → " + outDoc.getPageCount() + " 页输出 · " +
-        "纵向页左右拆分为 A4，横向页保持原样";
+        "每页一律左右拆分";
       summaryBox.hidden = false;
       report.hidden = report.children.length === 0;
       downloadBtn.disabled = false;
@@ -194,26 +188,20 @@
 
     const w = embedded.width;
     const h = embedded.height;
-    // 固定规则：纵向图片左右裁切，先输出左半页，再输出右半页；横向图片保持原样。
+    // 固定规则：不判断横竖，图片一律左右裁切，左半先输出，右半后输出。
     const cutX = w * splitPos / 100;
 
-    if (h > w) {
-      const leftPage = outDoc.addPage([cutX, h]);
-      leftPage.drawImage(embedded, { x: 0, y: 0, width: cutX, height: h });
-      const leftIdx = outDoc.getPageCount() - 1;
+    const leftPage = outDoc.addPage([cutX, h]);
+    leftPage.drawImage(embedded, { x: 0, y: 0, width: cutX, height: h });
+    const leftIdx = outDoc.getPageCount() - 1;
 
-      const rightPage = outDoc.addPage([w - cutX, h]);
-      rightPage.drawImage(embedded, { x: -cutX, y: 0, width: w - cutX, height: h });
-      const rightIdx = outDoc.getPageCount() - 1;
+    const rightPage = outDoc.addPage([w - cutX, h]);
+    rightPage.drawImage(embedded, { x: -cutX, y: 0, width: w - cutX, height: h });
+    const rightIdx = outDoc.getPageCount() - 1;
 
-      reportItem("图片 " + sourceName,
-        "纵向 " + w + "×" + h + " → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) +
-        " 页（" + splitPos + "%）");
-    } else {
-      const target = outDoc.addPage([w, h]);
-      target.drawImage(embedded, { x: 0, y: 0, width: w, height: h });
-      reportItem("图片 " + sourceName, "横向 " + w + "×" + h + " → 保持 1 页");
-    }
+    reportItem("图片 " + sourceName,
+      w + "×" + h + " → 左半第 " + (leftIdx + 1) + " 页，右半第 " + (rightIdx + 1) +
+      " 页（" + splitPos + "%）");
 
     resultBytes = await outDoc.save();
     resultName  = withSuffix(sourceName, "左右拆分");

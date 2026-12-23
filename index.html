@@ -255,7 +255,7 @@
 </head>
 <body>
   <header>
-    <h1>PDF 试卷拆分工具</h1>
+    <h1>试卷拆分工具</h1>
     <span class="badge">本地处理 · 不上传</span>
   </header>
 
@@ -264,8 +264,8 @@
       <section>
         <label class="dropzone" id="dropzone">
           <input id="file" type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,image/png,.png">
-          <strong>选择或拖入 PDF</strong>
-          <p>支持 PDF 和图片（JPG / PNG）。纵向页左右拆成两页 A4，横向页保持原样，不缩放内容。</p>
+          <strong>选择或拖入文件</strong>
+          <p>支持 PDF 和图片（JPG / PNG）。每一页一律左右拆成两页，不旋转、不缩放内容。</p>
         </label>
 
         <div class="fileline" id="fileline" hidden>
@@ -287,7 +287,7 @@
         </div>
 
         <div class="note">
-          默认沿纵向页面中线左右裁切。若中间装饰图、题目或分栏内容容易被切断，可调整 40% 到 60% 的分割位置。
+          默认沿页面垂直中线裁切，先输出左半、再输出右半。若中间装饰图、题目或分栏内容容易被切断，可调整 40% 到 60% 的分割位置。
         </div>
       </section>
     </div>
@@ -311,7 +311,7 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261220i"></script>
-  <script src="./app.js?v=20261220i"></script>
+  <script src="./pdf-lib.min.js?v=20261223a"></script>
+  <script src="./app.js?v=20261223a"></script>
 </body>
 </html>

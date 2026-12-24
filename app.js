@@ -47,7 +47,11 @@
   let sourceIsImage = false;
   let splitPos = 50;
   let splitPos2 = 66;
-  let colCount = 2;   // 2 = 两栏（一刀），3 = 三栏（两刀）
+  let splitPos3 = 66;
+  let cutPcts = [50];
+  const splitPos3Input = $("#splitPos3");
+  const splitPos3Value = $("#splitPos3Value");
+  const label3 = document.getElementById("splitPos3Label"); // 实际生效的切线（按 colCount）  let colCount = 2;   // 支持 2/3/4 栏，cutPcts = 该栏数的切线百分比
   let previewDoc = null;      // pdf.js 文档（拷贝的字节，避免 detached ArrayBuffer）
   let previewPage = 1;
   let previewTotal = 0;
@@ -71,48 +75,77 @@
   function rememberCut() {
     if (!sourceFingerprint) return;
     const map = cutMemMap();
-    map[sourceFingerprint] = { colCount: colCount, cut1: splitPos, cut2: splitPos2 };
+    map[sourceFingerprint] = {
+      colCount: colCount,
+      cut1: splitPos,
+      cut2: splitPos2,
+      cut3: splitPos3,
+      cutPcts: cutPcts.slice(),
+    };
     try { localStorage.setItem(CUT_MEM_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+
+  // 同步 cutPcts（按当前 colCount 取对应刀）
+  function syncCutPcts() {
+    if (colCount === 4) cutPcts = [splitPos, splitPos2, splitPos3];
+    else if (colCount === 3) cutPcts = [splitPos, splitPos2];
+    else cutPcts = [splitPos];
   }
 
   function setSplitPos(value, persist = true) {
     const num = Number(value);
-    const minPos = colCount === 3 ? 10 : 40;
-    splitPos = Number.isFinite(num) ? Math.min(60, Math.max(minPos, num)) : 50;
-    // 三栏时第一刀必须与第二刀保持至少 10% 间隔
-    if (colCount === 3 && splitPos >= splitPos2 - 10) splitPos = Math.max(minPos, splitPos2 - 10);
+    const minPos = colCount === 2 ? 40 : 10;
+    const maxPos = colCount === 2 ? 60 : (colCount === 3 ? splitPos2 - 10 : splitPos2 - 10);
+    splitPos = Number.isFinite(num) ? Math.min(maxPos, Math.max(minPos, num)) : (colCount === 2 ? 50 : 33);
     if (splitPosInput) splitPosInput.value = String(splitPos);
     if (splitPosValue) splitPosValue.textContent = splitPos + "%";
+    syncCutPcts();
     if (persist) rememberCut();
     redrawPreview();
   }
 
   function setSplitPos2(value, persist = true) {
     const num = Number(value);
-    splitPos2 = Number.isFinite(num) ? Math.min(90, Math.max(30, num)) : 66;
-    // 第二刀必须明显在第一刀右侧
-    if (splitPos2 <= splitPos + 10) splitPos2 = Math.min(90, splitPos + 10);
+    const min2 = splitPos + 10;
+    const max2 = colCount === 4 ? splitPos3 - 10 : 90;
+    splitPos2 = Number.isFinite(num) ? Math.min(max2, Math.max(min2, num)) : (colCount === 4 ? 50 : 66);
     if (splitPos2Input) splitPos2Input.value = String(splitPos2);
     if (splitPos2Value) splitPos2Value.textContent = splitPos2 + "%";
+    syncCutPcts();
     if (persist) rememberCut();
     redrawPreview();
   }
 
-  // 兼容旧记忆（数字=两栏第一刀）
+  function setSplitPos3(value, persist = true) {
+    const num = Number(value);
+    const min3 = splitPos2 + 10;
+    splitPos3 = Number.isFinite(num) ? Math.min(90, Math.max(min3, num)) : 66;
+    if (splitPos3Input) splitPos3Input.value = String(splitPos3);
+    if (splitPos3Value) splitPos3Value.textContent = splitPos3 + "%";
+    syncCutPcts();
+    if (persist) rememberCut();
+    redrawPreview();
+  }
+
+  // 兼容旧记忆（数字=两栏第一刀；旧对象只有 cut1/cut2）
   function storedCut(entry) {
     if (entry && typeof entry === "object") {
+      const cc = [2,3,4].includes(entry.colCount) ? entry.colCount : 2;
       return {
-        colCount: entry.colCount === 3 ? 3 : 2,
+        colCount: cc,
         cut1: Number.isFinite(entry.cut1) ? entry.cut1 : 50,
         cut2: Number.isFinite(entry.cut2) ? entry.cut2 : 66,
+        cut3: Number.isFinite(entry.cut3) ? entry.cut3 : 66,
+        cutPcts: Array.isArray(entry.cutPcts) ? entry.cutPcts.slice() : null,
       };
     }
-    return { colCount: 2, cut1: Number.isFinite(entry) ? entry : 50, cut2: 66 };
+    return { colCount: 2, cut1: Number.isFinite(entry) ? entry : 50, cut2: 66, cut3: 66, cutPcts: null };
   }
 
   function applyColCount(n, persist = false) {
-    colCount = n === 3 ? 3 : 2;
-    const showSecond = colCount === 3;
+    colCount = n === 4 ? 4 : n === 3 ? 3 : 2;
+    const showSecond = colCount >= 3;
+    const showThird = colCount === 4;
     if (colSeg) {
       colSeg.querySelectorAll("button").forEach((b) => {
         b.classList.toggle("active", Number(b.getAttribute("data-cols")) === colCount);
@@ -122,11 +155,20 @@
     if (splitPos2Value) splitPos2Value.hidden = !showSecond;
     const label2 = document.getElementById("splitPos2Label");
     if (label2) label2.hidden = !showSecond;
-    // 第一刀取值范围：两栏 40-60；三栏 20-60
+    if (splitPos3Input) splitPos3Input.hidden = !showThird;
+    if (splitPos3Value) splitPos3Value.hidden = !showThird;
+    if (label3) label3.hidden = !showThird;
+    // 第一刀范围：两栏 40-60；三栏/四栏 10-…
     if (splitPosInput) {
-      splitPosInput.min = String(colCount === 3 ? 10 : 40);
-      if (colCount === 3 && splitPos < 10) setSplitPos(33, false);
+      splitPosInput.min = String(colCount === 2 ? 40 : 10);
+      if (colCount >= 3 && splitPos < 10) setSplitPos(33, false);
     }
+    // 栏数默认值
+    if (colCount === 4) {
+      if (splitPos2 === 50) setSplitPos2(50, false); // 保持
+      if (splitPos3 < splitPos2 + 10) setSplitPos3(splitPos2 + 16, false);
+    }
+    syncCutPcts();
     if (persist) rememberCut();
     redrawPreview();
   }
@@ -143,10 +185,19 @@
     const s = storedCut(entry);
     applyColCount(s.colCount, false);
     setSplitPos(s.cut1, false);
-    if (s.colCount === 3) setSplitPos2(s.cut2, false);
-    const desc = s.colCount === 3
-      ? "三栏 切线 " + s.cut1 + "% / " + s.cut2 + "%"
-      : "两栏 切线 " + s.cut1 + "%";
+    if (s.colCount >= 3) setSplitPos2(s.cut2, false);
+    if (s.colCount === 4) setSplitPos3(s.cut3, false);
+    // 若记忆里有完整 cutPcts（四栏三刀），直接套用避免钳位
+    if (s.cutPcts && s.cutPcts.length === s.colCount - 1) {
+      splitPos = s.cutPcts[0];
+      if (s.cutPcts[1] !== undefined) splitPos2 = s.cutPcts[1];
+      if (s.cutPcts[2] !== undefined) splitPos3 = s.cutPcts[2];
+      cutPcts = s.cutPcts.slice();
+      if (splitPosInput) { splitPosInput.value = String(splitPos); splitPosValue.textContent = splitPos + "%"; }
+      if (splitPos2Input) { splitPos2Input.value = String(splitPos2); splitPos2Value.textContent = splitPos2 + "%"; }
+      if (splitPos3Input) { splitPos3Input.value = String(splitPos3); splitPos3Value.textContent = splitPos3 + "%"; }
+    }
+    const desc = "栏数 " + s.colCount + " 切线 " + cutPcts.join(" / ") + "%";
     setStatus("已套用记忆：" + desc + "，点击「开始拆分」", "ok");
   }
 
@@ -171,6 +222,10 @@
     applyColCount(2, false);
     setSplitPos(50, false);
     setSplitPos2(66, false);
+    setSplitPos3(66, false);
+    splitPos3Input.hidden = true;
+    if (splitPos3Value) splitPos3Value.hidden = true;
+    if (label3) label3.hidden = true;
     previewPageData = null;
     previewImg = null;
     previewImgReady = false;
@@ -298,10 +353,12 @@
       // 每页按 colCount 切分：2 栏 = 一刀成 2 块；3 栏 = 两刀成 3 块。
       // 块按从左到右顺序输出，不旋转、不整体缩放。
       const cutPcts = colCount === 3 ? [splitPos, splitPos2] : [splitPos];
-      const cutDesc = colCount === 3
-        ? "三栏 " + splitPos + "% / " + splitPos2 + "%"
+      const cutDesc = colCount === 4
+        ? "四栏 " + cutPcts.map(p => p + "%").join(" / ")
+        : colCount === 3
+        ? "三栏 " + cutPcts.map(p => p + "%").join(" / ")
         : "两栏 " + splitPos + "%";
-      const outSuffix = colCount === 3 ? "三栏拆分" : "左右拆分";
+      const outSuffix = colCount === 4 ? "四栏拆分" : colCount === 3 ? "三栏拆分" : "左右拆分";
       for (const [a, b] of ranges) {
         const outDoc = await PDFDocument.create();
         for (let i = a - 1; i <= b - 1; i++) {
@@ -382,7 +439,7 @@
 
   // ===== 预览：画在 canvas 上，和 pdf-lib 拆分用同一套坐标，所见即所得 =====
   function previewCutPcts() {
-    return colCount === 3 ? [splitPos, splitPos2] : [splitPos];
+    return cutPcts.slice();
   }
 
   function previewRangesParsed() {
@@ -702,8 +759,10 @@
       const page = outDoc.addPage([ends[k] - starts[k], h]);
       page.drawImage(embedded, { x: -starts[k], y: 0, width: ends[k] - starts[k], height: h });
     }
-    const cutDesc = colCount === 3
-      ? "三栏 " + splitPos + "% / " + splitPos2 + "%"
+    const cutDesc = colCount === 4
+      ? "四栏 " + cutPcts.map(p => p + "%").join(" / ")
+      : colCount === 3
+      ? "三栏 " + cutPcts.map(p => p + "%").join(" / ")
       : "两栏 " + splitPos + "%";
     const pageLabels = [];
     for (let k = 0; k < starts.length; k++) {
@@ -712,7 +771,7 @@
     reportItem("图片 " + sourceName, w + "×" + h + " → " + pageLabels.join("，") + "（" + cutDesc + "）");
 
     resultBytes = await outDoc.save();
-    resultName  = withSuffix(sourceName, colCount === 3 ? "三栏拆分" : "左右拆分");
+    resultName  = withSuffix(sourceName, colCount === 4 ? "四栏拆分" : colCount === 3 ? "三栏拆分" : "左右拆分");
 
     summaryTxt.textContent =
       "1 张图片 → " + outDoc.getPageCount() + " 页输出（" + cutDesc + "，" + (mime || "unknown") + "）";
@@ -740,6 +799,15 @@
     });
   }
 
+  if (splitPos3Input) {
+    splitPos3Input.addEventListener("input", function () {
+      setSplitPos3(this.value);
+    });
+    splitPos3Input.addEventListener("change", function () {
+      setSplitPos3(this.value);
+    });
+  }
+
   if (colSeg) {
     colSeg.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-cols]");
@@ -753,6 +821,7 @@
       applyColCount(2, false);
       setSplitPos(50, false);
       setSplitPos2(66, false);
+      setSplitPos3(66, false);
       setStatus("已清除切线记忆，恢复默认两栏 50%", "ok");
     });
   }

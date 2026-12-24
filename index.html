@@ -440,6 +440,7 @@
           <span class="col-seg" id="colSeg" role="group" aria-label="栏数">
             <button type="button" data-cols="2" class="active">两栏</button>
             <button type="button" data-cols="3">三栏</button>
+            <button type="button" data-cols="4">四栏</button>
           </span>
           <label for="splitPos" id="splitPosLabel">第一刀</label>
           <input id="splitPos" type="range" min="10" max="60" step="1" value="50" aria-label="第一刀位置">
@@ -447,6 +448,9 @@
           <label for="splitPos2" id="splitPos2Label" hidden>第二刀</label>
           <input id="splitPos2" type="range" min="30" max="90" step="1" value="66" aria-label="第二刀位置" hidden>
           <output id="splitPos2Value" for="splitPos2">66%</output>
+          <label for="splitPos3" id="splitPos3Label" hidden>第三刀</label>
+          <input id="splitPos3" type="range" min="50" max="90" step="1" value="80" aria-label="第三刀位置" hidden>
+          <output id="splitPos3Value" for="splitPos3">80%</output>
           <button class="ghost" id="clearCutMem" type="button">清除记忆</button>
         </div>
         <label class="crop-toggle" for="cropOn" title="拆分前自动裁掉扫描试卷四周的白色边">
@@ -496,9 +500,9 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261224e"></script>
-  <script src="./pdf.js?v=20261224e"></script>
-  <script src="./jszip.min.js?v=20261224e"></script>
-  <script src="./app.js?v=20261224e"></script>
+  <script src="./pdf-lib.min.js?v=20261224f"></script>
+  <script src="./pdf.js?v=20261224f"></script>
+  <script src="./jszip.min.js?v=20261224f"></script>
+  <script src="./app.js?v=20261224f"></script>
 </body>
 </html>

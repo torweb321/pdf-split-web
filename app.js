@@ -373,10 +373,15 @@
           // 报纸模式：两栏时自动找中缝白线，替代 50% 固定切线
           if (gutterMode && cropPdfJsDoc && colCount === 2) {
             // 页面 < 600pt 多为手机拍的窄版，中缝窄/留白少，放宽阈值与搜索带
-            // 满版报纸（无白缝）findGutter 返回 null，自动回退 50%
             const narrow = w < 600;
             const g = await findGutter(cropPdfJsDoc, i, 240, narrow ? 0.40 : 0.85, narrow ? 0.40 : 0.10);
-            if (g) splitPos = Math.round(g.x / g.pageW * 100); // 仅本页生效，不持久化
+            if (g) {
+              splitPos = Math.round(g.x / g.pageW * 100);
+            } else {
+              // 满版报纸：找内容密度谷值当版面缝
+              const vals = await findContentValleys(cropPdfJsDoc, i);
+              if (vals && vals.length) splitPos = vals[0]; // 取最靠前的谷值
+            }
           }
           if (cropOnState && cropPdfJsDoc) {
             const cj = await cropWhiteEdges(cropPdfJsDoc, i);
@@ -883,6 +888,46 @@
   // 报纸模式：自动找中缝白线。渲染页面 → 统计每列白色像素占比 →
   // 找占比最高的连续白色竖带（宽度 1%~8%、位置离页心 30% 以内），
   // 返回该白带的中心 x（pt）。找不到（满版排满）返回 null，调用方回退到均匀等分。
+  // 版面自动识别（满版报纸）：统计每 5% 区间的内容密度，找密度谷值当版面缝。
+  // 返回谷值百分比数组（升序），最多 3 个（对应四栏三刀）。空 = 没找到。
+  async function findContentValleys(pageDoc, pageIndex, threshold = 240, valleyFactor = 0.7) {
+    if (!pageDoc || !pageDoc.getPage) return null;
+    const page = await pageDoc.getPage(pageIndex + 1);
+    const vp = page.getViewport({ scale: 1 });
+    const c2 = document.createElement("canvas");
+    c2.width = Math.floor(vp.width); c2.height = Math.floor(vp.height);
+    const ctx2 = c2.getContext("2d");
+    ctx2.fillStyle = "#fff";
+    ctx2.fillRect(0, 0, c2.width, c2.height);
+    await page.render({ canvasContext: ctx2, viewport: page.getViewport({ scale: 1 }) }).promise;
+    const data = ctx2.getImageData(0, 0, c2.width, c2.height).data;
+    const W = c2.width, H = c2.height;
+    const N = 20; // 20 个 5% 段
+    const segs = new Array(N).fill(0);
+    for (let seg = 0; seg < N; seg++) {
+      const x0 = Math.floor(W * seg / N), x1 = Math.floor(W * (seg + 1) / N);
+      let cnt = 0;
+      for (let y = 0; y < H; y += 3) {
+        for (let x = x0; x < x1; x += 2) {
+          const i = (y * W + x) * 4;
+          if (!(data[i] > threshold && data[i+1] > threshold && data[i+2] > threshold)) cnt++;
+        }
+      }
+      segs[seg] = cnt;
+    }
+    const avg = segs.reduce((a, b) => a + b, 0) / N;
+    // 谷值：局部最低且低于均值的 valleyFactor 倍
+    const valleys = [];
+    for (let i = 1; i < N - 1; i++) {
+      if (segs[i] < segs[i-1] && segs[i] < segs[i+1] && segs[i] < avg * valleyFactor) {
+        const pct = Math.round((i + 0.5) * 5); // 段中点百分比
+        if (!valleys.some(v => Math.abs(v - pct) < 5)) valleys.push(pct);
+      }
+    }
+    valleys.sort((a, b) => a - b);
+    return valleys.length ? valleys : null;
+  }
+
   async function findGutter(pageDoc, pageIndex, threshold = 240, minRatio = 0.85, span = 0.10) {
     if (!pageDoc || !pageDoc.getPage) return null;
     const page = await pageDoc.getPage(pageIndex + 1);

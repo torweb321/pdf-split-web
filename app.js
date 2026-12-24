@@ -15,8 +15,10 @@
   const dlAgain    = $("#downloadAgain");
   const dlDuplex   = $("#downloadDuplex");
   const cropBtn      = $("#crop");
+  const gutterBtn    = $("#gutter");
   const cropOn       = $("#cropOn");
   let cropOnState = false;
+  let gutterMode = false;   // 报纸模式：自动找中缝白线
   let cropPdfJsDoc = null;
   const statusEl   = $("#status");
   const summaryBox = $("#summary");
@@ -230,7 +232,9 @@
     previewImg = null;
     previewImgReady = false;
     if (previewDoc) { try { previewDoc.destroy(); } catch (_) {} previewDoc = null; }
-    if (cropPdfJsDoc) { try { cropPdfJsDoc.destroy(); } catch (_) {} cropPdfJsDoc = null; }
+    gutterMode = false;
+    if (gutterBtn) gutterBtn.classList.remove("on");
+        if (cropPdfJsDoc) { try { cropPdfJsDoc.destroy(); } catch (_) {} cropPdfJsDoc = null; }
     previewTotal = 0;
     previewPage = 1;
     if (previewBox) previewBox.hidden = true;
@@ -366,6 +370,14 @@
           let h = srcDoc.getPage(i).getSize().height;
           const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
           let cropRect = { x0: 0, y0: 0, x1: w, y1: h };
+          // 报纸模式：两栏时自动找中缝白线，替代 50% 固定切线
+          if (gutterMode && cropPdfJsDoc && colCount === 2) {
+            // 页面 < 600pt 多为手机拍的窄版，中缝窄/留白少，放宽阈值与搜索带
+            // 满版报纸（无白缝）findGutter 返回 null，自动回退 50%
+            const narrow = w < 600;
+            const g = await findGutter(cropPdfJsDoc, i, 240, narrow ? 0.40 : 0.85, narrow ? 0.40 : 0.10);
+            if (g) splitPos = Math.round(g.x / g.pageW * 100); // 仅本页生效，不持久化
+          }
           if (cropOnState && cropPdfJsDoc) {
             const cj = await cropWhiteEdges(cropPdfJsDoc, i);
             if (cj.fallback) {
@@ -868,6 +880,58 @@
     return { cropX, cropY, cropW, cropH, pageW: vp.width, pageH: vp.height };
   }
 
+  // 报纸模式：自动找中缝白线。渲染页面 → 统计每列白色像素占比 →
+  // 找占比最高的连续白色竖带（宽度 1%~8%、位置离页心 30% 以内），
+  // 返回该白带的中心 x（pt）。找不到（满版排满）返回 null，调用方回退到均匀等分。
+  async function findGutter(pageDoc, pageIndex, threshold = 240, minRatio = 0.85, span = 0.10) {
+    if (!pageDoc || !pageDoc.getPage) return null;
+    const page = await pageDoc.getPage(pageIndex + 1);
+    const vp = page.getViewport({ scale: 1 });
+    const renderVp = page.getViewport({ scale: 1 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(renderVp.width);
+    canvas.height = Math.floor(renderVp.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const W = canvas.width, H = canvas.height;
+    // 每列的白色像素数（步长 2 提速）
+    const whiteCount = new Array(W).fill(0);
+    for (let x = 0; x < W; x++) {
+      let c = 0;
+      for (let y = 0; y < H; y += 2) {
+        const i = (y * W + x) * 4;
+        if (data[i] > threshold && data[i+1] > threshold && data[i+2] > threshold) c++;
+      }
+      whiteCount[x] = c;
+    }
+    const halfH = Math.floor(H / 2);
+    // 滑动窗口找「连续全白」竖带（窗口宽 = 页宽 2%），记录白带中心位置
+    const winW = Math.max(2, Math.floor(W * 0.02));
+    let best = null; // { centerX, score }
+    // 搜索范围：页宽 (0.5 - span/2) ~ (0.5 + span/2)，默认 ±10%（满版无中缝时放宽）
+    const minCenter = Math.floor(W * (0.5 - span / 2));
+    const maxCenter = Math.ceil(W * (0.5 + span / 2));
+    for (let cx = minCenter; cx <= maxCenter - winW; cx++) {
+      const s = cx, e = cx + winW;
+      // 白带内白色占比均值
+      let sum = 0;
+      for (let x = s; x < e; x++) sum += whiteCount[x];
+      const avgRatio = sum / winW / halfH;
+      // 白带两侧必须有内容（避免整页空白被误判）
+      const leftContent = s > 0 ? whiteCount[s - 1] < halfH * 0.5 : false;
+      const rightContent = e < W ? whiteCount[e] < halfH * 0.5 : false;
+      if (avgRatio > minRatio && leftContent && rightContent) {
+        if (!best || avgRatio > best.score) best = { centerX: (s + e) / 2, score: avgRatio };
+      }
+    }
+    if (!best) return null;
+    const pxToPt = vp.width / W;
+    return { x: best.centerX * pxToPt, pageW: vp.width };
+  }
+
   async function makeDuplexDoc() {
     if (!resultBytes) return null;
     const isBlob = (typeof Blob !== "undefined" && resultBytes instanceof Blob);
@@ -924,6 +988,13 @@
       cropOnState = cropOn.checked;
       cropBtn.classList.toggle("on", cropOnState);
       setStatus(cropOnState ? "已开启去白边：拆分前先裁掉四周白色" : "已关闭去白边", "ok");
+    });
+  }
+  if (gutterBtn) {
+    gutterBtn.addEventListener("click", () => {
+      gutterMode = !gutterMode;
+      gutterBtn.classList.toggle("on", gutterMode);
+      setStatus(gutterMode ? "已开启报纸模式：自动找中缝白线切分（找不到白缝则回退 50%）" : "已关闭报纸模式", "ok");
     });
   }
   if (dlDuplex) {

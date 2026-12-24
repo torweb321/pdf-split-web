@@ -148,6 +148,16 @@
   }
   .crop-toggle:active { background: var(--panel); }
   .crop-toggle input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .crop-toggle + .ghost, #gutter {
+    margin: 10px 0 0; padding: 10px 14px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: #fbfdff; font-size: 13px; cursor: pointer;
+    color: var(--ink);
+  }
+  #gutter.on {
+    background: #eef5ff; border-color: var(--accent); color: var(--accent);
+    font-weight: 600;
+  }
   .toggle {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 13px; color: var(--muted); cursor: pointer;
@@ -456,6 +466,9 @@
         <label class="crop-toggle" for="cropOn" title="拆分前自动裁掉扫描试卷四周的白色边">
           <input type="checkbox" id="cropOn"> 去白边（裁掉扫描试卷四周白色）
         </label>
+        <button class="ghost" id="gutter" type="button" title="报纸/对开版模式：自动识别版面之间的白色中缝作为切线，找不到白缝则回退 50% 中点">
+          报纸模式（自动找中缝）
+        </button>
 
         <div class="ranges-box">
           <label for="ranges">页段设置（可选）</label>
@@ -500,9 +513,9 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261224f"></script>
-  <script src="./pdf.js?v=20261224f"></script>
-  <script src="./jszip.min.js?v=20261224f"></script>
-  <script src="./app.js?v=20261224f"></script>
+  <script src="./pdf-lib.min.js?v=20261224g"></script>
+  <script src="./pdf.js?v=20261224g"></script>
+  <script src="./jszip.min.js?v=20261224g"></script>
+  <script src="./app.js?v=20261224g"></script>
 </body>
 </html>

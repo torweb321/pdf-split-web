@@ -14,6 +14,10 @@
   const downloadBtn= $("#download");
   const dlAgain    = $("#downloadAgain");
   const dlDuplex   = $("#downloadDuplex");
+  const cropBtn      = $("#crop");
+  const cropOn       = $("#cropOn");
+  let cropOnState = false;
+  let cropPdfJsDoc = null;
   const statusEl   = $("#status");
   const summaryBox = $("#summary");
   const summaryTxt = $("#summaryText");
@@ -171,6 +175,7 @@
     previewImg = null;
     previewImgReady = false;
     if (previewDoc) { try { previewDoc.destroy(); } catch (_) {} previewDoc = null; }
+    if (cropPdfJsDoc) { try { cropPdfJsDoc.destroy(); } catch (_) {} cropPdfJsDoc = null; }
     previewTotal = 0;
     previewPage = 1;
     if (previewBox) previewBox.hidden = true;
@@ -300,9 +305,21 @@
       for (const [a, b] of ranges) {
         const outDoc = await PDFDocument.create();
         for (let i = a - 1; i <= b - 1; i++) {
-          const w = srcDoc.getPage(i).getSize().width;
-          const h = srcDoc.getPage(i).getSize().height;
+          let w = srcDoc.getPage(i).getSize().width;
+          let h = srcDoc.getPage(i).getSize().height;
           const [embedded] = await outDoc.embedPdf(srcDoc, [i]);
+          let cropRect = { x0: 0, y0: 0, x1: w, y1: h };
+          if (cropOnState && cropPdfJsDoc) {
+            const cj = await cropWhiteEdges(cropPdfJsDoc, i);
+            if (cj.fallback) {
+              const m = 0.06; // 6% 留白
+              cropRect = { x0: w * m, y0: h * m, x1: w * (1 - m), y1: h * (1 - m) };
+              w = cropRect.x1 - cropRect.x0; h = cropRect.y1 - cropRect.y0;
+            } else {
+              cropRect = { x0: cj.cropX, y0: h - cj.cropY - cj.cropH, x1: cj.cropX + cj.cropW, y1: h - cj.cropY };
+              w = cj.cropW; h = cj.cropH;
+            }
+          }
 
           // 计算切分点（页面坐标）
           const points = cutPcts.map((p) => w * (p / 100));
@@ -311,7 +328,7 @@
           const baseIdx = outDoc.getPageCount();
           for (let k = 0; k < starts.length; k++) {
             const segW = ends[k] - starts[k];
-            outDoc.addPage([segW, h]).drawPage(embedded, { x: -starts[k], y: 0 });
+            outDoc.addPage([segW, h]).drawPage(embedded, { x: cropRect.x0 - starts[k], y: cropRect.y0 });
           }
           const pageLabels = [];
           for (let k = 0; k < starts.length; k++) {
@@ -499,6 +516,7 @@
       const task = pdfjsLib.getDocument({ data: sourceBytes.slice(0), disableWorker: true });
       const doc = await task;
       previewDoc = doc.getPage ? doc : (doc._capability ? await doc._capability.promise : doc);
+      cropPdfJsDoc = previewDoc;
       previewTotal = previewDoc.numPages || 1;
       previewPageInput.max = String(previewTotal);
       buildPreviewThumbs(previewTotal, true);
@@ -741,6 +759,46 @@
 
   // 把当前拆分结果重排成「双面打印版」：奇数页=正面，偶数页=反面，
   // 交错排列后双面打印机按 1→N、长边翻转即可正反面配对。
+  // 去白边：渲染当前页 → 扫描四边白色 → 计算内容包围盒 → 用 pdf-lib 按 pt 裁切。
+  // 返回裁切后的 PDF 字节。threshold 默认 245（>245 视为白）。
+  async function cropWhiteEdges(pageDoc, pageIndex, threshold = 245) {
+    if (!pageDoc || !pageDoc.getPage) {
+      // 无法渲染：回退到 6% 四边留白
+      return { fallback: true };
+    }
+    const page = await pageDoc.getPage(pageIndex + 1);
+    const vp = page.getViewport({ scale: 1 });
+    const scale = 1; // 1x 足够定位白边
+    const renderVp = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(renderVp.width);
+    canvas.height = Math.floor(renderVp.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const W = canvas.width, H = canvas.height;
+    const isWhite = (x, y) => {
+      const i = (y * W + x) * 4;
+      return data[i] > threshold && data[i+1] > threshold && data[i+2] > threshold;
+    };
+    let left = 0, right = W - 1, top = 0, bottom = H - 1;
+    // 找内容边界：从外向内缩，直到遇到非白
+    // 简化：逐行/列检测
+    const colHasContent = (x) => { for (let y = 0; y < H; y += 2) if (!isWhite(x, y)) return true; return false; };
+    const rowHasContent = (y) => { for (let x = 0; x < W; x += 2) if (!isWhite(x, y)) return true; return false; };
+    while (left < right && !colHasContent(left)) left++;
+    while (right > left && !colHasContent(right)) right--;
+    while (top < bottom && !rowHasContent(top)) top++;
+    while (bottom > top && !rowHasContent(bottom)) bottom--;
+    // 像素 → pt（1x 渲染下 px≈pt 的 72/96？pdf.js viewport scale 1 = 72dpi，px 即 pt 近似）
+    const pxToPt = vp.width / W;
+    const cropX = left * pxToPt, cropY = top * pxToPt;
+    const cropW = (right - left + 1) * pxToPt, cropH = (bottom - top + 1) * pxToPt;
+    return { cropX, cropY, cropW, cropH, pageW: vp.width, pageH: vp.height };
+  }
+
   async function makeDuplexDoc() {
     if (!resultBytes) return null;
     const isBlob = (typeof Blob !== "undefined" && resultBytes instanceof Blob);
@@ -792,6 +850,13 @@
   splitBtn.addEventListener("click", splitPdf);
   downloadBtn.addEventListener("click", downloadResult);
   dlAgain.addEventListener("click", downloadResult);
+  if (cropOn && cropBtn) {
+    cropBtn.addEventListener("click", () => {
+      cropOnState = cropOn.checked;
+      cropBtn.classList.toggle("on", cropOnState);
+      setStatus(cropOnState ? "已开启去白边：拆分前先裁掉四周白色" : "已关闭去白边", "ok");
+    });
+  }
   if (dlDuplex) {
     dlDuplex.addEventListener("click", async () => {
       if (!resultBytes || resultIsZip) { setStatus("请先完成拆分（双面打印版只针对单段结果）", "warn"); return; }

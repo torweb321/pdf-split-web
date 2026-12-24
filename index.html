@@ -139,7 +139,13 @@
     }
     .primary:not(:disabled):hover { background: var(--accent-dark); }
     .ghost:not(:disabled):hover { background: #eef5ff; }
-    .note {
+    .toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13px; color: var(--muted); cursor: pointer;
+    user-select: none;
+  }
+  .toggle input { accent-color: var(--accent); margin: 0; }
+  .note {
       margin-top: 14px;
       font-size: 13px;
       color: var(--muted);
@@ -433,6 +439,9 @@
           <input id="splitPos2" type="range" min="30" max="90" step="1" value="66" aria-label="第二刀位置" hidden>
           <output id="splitPos2Value" for="splitPos2">66%</output>
           <button class="ghost" id="clearCutMem" type="button">清除记忆</button>
+          <label class="toggle" for="cropOn" title="拆分前自动裁掉扫描试卷四周的白色边">
+            <input type="checkbox" id="cropOn"> 去白边
+          </label>
         </div>
 
         <div class="ranges-box">
@@ -478,9 +487,9 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261224c"></script>
-  <script src="./pdf.js?v=20261224c"></script>
-  <script src="./jszip.min.js?v=20261224c"></script>
-  <script src="./app.js?v=20261224c"></script>
+  <script src="./pdf-lib.min.js?v=20261224d"></script>
+  <script src="./pdf.js?v=20261224d"></script>
+  <script src="./jszip.min.js?v=20261224d"></script>
+  <script src="./app.js?v=20261224d"></script>
 </body>
 </html>

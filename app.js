@@ -13,6 +13,7 @@
   const splitBtn   = $("#split");
   const downloadBtn= $("#download");
   const dlAgain    = $("#downloadAgain");
+  const dlDuplex   = $("#downloadDuplex");
   const statusEl   = $("#status");
   const summaryBox = $("#summary");
   const summaryTxt = $("#summaryText");
@@ -738,6 +739,34 @@
     });
   }
 
+  // 把当前拆分结果重排成「双面打印版」：奇数页=正面，偶数页=反面，
+  // 交错排列后双面打印机按 1→N、长边翻转即可正反面配对。
+  async function makeDuplexDoc() {
+    if (!resultBytes) return null;
+    const isBlob = (typeof Blob !== "undefined" && resultBytes instanceof Blob);
+    const buf = isBlob ? new Uint8Array(await resultBytes.arrayBuffer()) : resultBytes;
+    const srcDoc = await PDFDocument.load(buf, { ignoreErrors: true });
+    const total = srcDoc.getPageCount();
+    const fronts = [], backs = [];
+    for (let i = 0; i < total; i++) (i % 2 === 0 ? fronts : backs).push(i);
+    const duplexDoc = await PDFDocument.create();
+    const pairCount = Math.max(fronts.length, backs.length);
+    for (let k = 0; k < pairCount; k++) {
+      const idxs = [];
+      if (fronts[k] !== undefined) idxs.push(fronts[k]);
+      if (backs[k]  !== undefined) idxs.push(backs[k]);
+      for (const idx of idxs) {
+        const [embedded] = await duplexDoc.embedPdf(srcDoc, [idx]);
+        const sz = srcDoc.getPage(idx).getSize();
+        duplexDoc.addPage([sz.width, sz.height]).drawPage(embedded, { x: 0, y: 0 });
+      }
+    }
+    resultBytes = await duplexDoc.save();
+    resultName  = baseName(sourceName) + "_双面打印版.pdf";
+    resultIsZip = false;
+    return { total, pairCount };
+  }
+
   function downloadResult() {
     if (!resultBytes) return;
     const isBlob = (typeof Blob !== "undefined" && resultBytes instanceof Blob);
@@ -763,6 +792,22 @@
   splitBtn.addEventListener("click", splitPdf);
   downloadBtn.addEventListener("click", downloadResult);
   dlAgain.addEventListener("click", downloadResult);
+  if (dlDuplex) {
+    dlDuplex.addEventListener("click", async () => {
+      if (!resultBytes || resultIsZip) { setStatus("请先完成拆分（双面打印版只针对单段结果）", "warn"); return; }
+      setStatus("正在生成双面打印版…");
+      dlDuplex.disabled = true;
+      try {
+        const r = await makeDuplexDoc();
+        summaryTxt.textContent = "已生成双面打印版：" + r.total + " 页 → " + r.pairCount + " 张纸";
+        downloadResult();
+        setStatus("双面打印版已下载，按 1→" + (r.pairCount * 2) + " 顺序、长边翻转打印", "ok");
+      } catch (e) {
+        console.error(e);
+        setStatus("双面打印版生成失败：" + (e.message || e), "warn");
+      } finally { dlDuplex.disabled = false; }
+    });
+  }
 
   ["dragenter", "dragover"].forEach((evt) => {
     dropzone.addEventListener(evt, (e) => {

@@ -139,7 +139,16 @@
     }
     .primary:not(:disabled):hover { background: var(--accent-dark); }
     .ghost:not(:disabled):hover { background: #eef5ff; }
-    .toggle {
+    .crop-toggle {
+    display: flex; align-items: center; gap: 8px;
+    margin: 12px 0 0; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: #fbfdff; cursor: pointer;
+    font-size: 13px; color: var(--ink);
+  }
+  .crop-toggle:active { background: var(--panel); }
+  .crop-toggle input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .toggle {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 13px; color: var(--muted); cursor: pointer;
     user-select: none;
@@ -439,10 +448,10 @@
           <input id="splitPos2" type="range" min="30" max="90" step="1" value="66" aria-label="第二刀位置" hidden>
           <output id="splitPos2Value" for="splitPos2">66%</output>
           <button class="ghost" id="clearCutMem" type="button">清除记忆</button>
-          <label class="toggle" for="cropOn" title="拆分前自动裁掉扫描试卷四周的白色边">
-            <input type="checkbox" id="cropOn"> 去白边
-          </label>
         </div>
+        <label class="crop-toggle" for="cropOn" title="拆分前自动裁掉扫描试卷四周的白色边">
+          <input type="checkbox" id="cropOn"> 去白边（裁掉扫描试卷四周白色）
+        </label>
 
         <div class="ranges-box">
           <label for="ranges">页段设置（可选）</label>
@@ -487,9 +496,9 @@
     浏览器内完成 PDF 拆分，支持多数标准 PDF；扫描件不会因此提高清晰度。
   </footer>
 
-  <script src="./pdf-lib.min.js?v=20261224d"></script>
-  <script src="./pdf.js?v=20261224d"></script>
-  <script src="./jszip.min.js?v=20261224d"></script>
-  <script src="./app.js?v=20261224d"></script>
+  <script src="./pdf-lib.min.js?v=20261224e"></script>
+  <script src="./pdf.js?v=20261224e"></script>
+  <script src="./jszip.min.js?v=20261224e"></script>
+  <script src="./app.js?v=20261224e"></script>
 </body>
 </html>
